@@ -65,6 +65,7 @@ final class AppModel: ObservableObject {
     private var cachedCookieHeader: String?
     private var sessionGeneration = 0
     // Tests replace the live dashboard calls. Production leaves these nil.
+    var dashboardSession: URLSession = .shared
     var usageLoader: ((String, String, String) async throws -> BlacksmithUsage)?
     var userLoader: ((String) async throws -> BlacksmithUser)?
     var statusLoader: (() async throws -> BlacksmithStatus)?
@@ -108,7 +109,7 @@ final class AppModel: ObservableObject {
         do {
             let cookieHeader = try currentCookieHeader()
             guard refreshStillCurrent(generation) else { return }
-            let client = BlacksmithDashboardClient(cookieHeader: cookieHeader)
+            let client = BlacksmithDashboardClient(cookieHeader: cookieHeader, session: dashboardSession)
             async let loadedStatus = loadStatus()
             async let loadedUsage = loadUsage(cookieHeader: cookieHeader, client: client)
             let newUsage = try await loadedUsage
@@ -233,7 +234,7 @@ final class AppModel: ObservableObject {
         if let statusLoader {
             return try await statusLoader()
         }
-        return try await BlacksmithStatusClient.fetch()
+        return try await BlacksmithStatusClient.fetch(session: dashboardSession)
     }
 
     private func refreshViewer(cookieHeader: String, client: BlacksmithDashboardClient, generation: Int) async {
