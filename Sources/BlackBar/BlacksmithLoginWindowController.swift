@@ -12,7 +12,7 @@ final class BlacksmithLoginWindowController: NSWindowController, WKNavigationDel
     private var completed = false
 
     init(owner: String, completion: @escaping Completion) {
-        self.organization = owner
+        organization = owner
         self.completion = completion
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .default()
@@ -30,7 +30,8 @@ final class BlacksmithLoginWindowController: NSWindowController, WKNavigationDel
         webView.navigationDelegate = self
     }
 
-    required init?(coder: NSCoder) {
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
 
@@ -38,20 +39,19 @@ final class BlacksmithLoginWindowController: NSWindowController, WKNavigationDel
         super.showWindow(sender)
         window?.makeKeyAndOrderFront(sender)
         NSApp.activate(ignoringOtherApps: true)
-        let redirect = "https://app.blacksmith.sh/\(organization)/runs/workflows"
-        let encoded = redirect.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? redirect
-        webView.load(URLRequest(url: URL(string: "https://dashboardbackend.blacksmith.sh/login/github?redirect=\(encoded)")!))
+        guard let loginURL = DashboardURL.githubLogin(organization: organization) else { return }
+        webView.load(URLRequest(url: loginURL))
     }
 
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+    func webView(_: WKWebView, didFinish _: WKNavigation!) {
         Task { await finishIfAuthenticated() }
     }
 
-    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+    func webView(_: WKWebView, didFail _: WKNavigation!, withError error: Error) {
         complete(.failure(error))
     }
 
-    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+    func webView(_: WKWebView, didFailProvisionalNavigation _: WKNavigation!, withError error: Error) {
         complete(.failure(error))
     }
 
@@ -61,8 +61,7 @@ final class BlacksmithLoginWindowController: NSWindowController, WKNavigationDel
         let backendCookies = cookies.filter { $0.domain.contains("blacksmith.sh") || $0.domain.contains("dashboardbackend.blacksmith.sh") }
         guard !backendCookies.isEmpty else { return }
         let header = backendCookies.map { "\($0.name)=\($0.value)" }.joined(separator: "; ")
-        guard header.contains("blacksmith") || header.contains("session") || header.contains("XSRF") else { return }
-        guard (try? await BlacksmithDashboardClient(cookieHeader: header).fetchUser()) != nil else { return }
+        guard header.contains("blacksmith") || header.contains("session") || header.contains("XSRF"), (try? await BlacksmithDashboardClient(cookieHeader: header).fetchUser()) != nil else { return }
         complete(.success(header))
     }
 

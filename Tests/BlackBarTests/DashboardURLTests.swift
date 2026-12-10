@@ -1,6 +1,6 @@
+@testable import BlackBar
 import Foundation
 import Testing
-@testable import BlackBar
 
 @Suite("Dashboard URLs")
 struct DashboardURLTests {
@@ -28,6 +28,24 @@ struct DashboardURLTests {
     func blankOrganization() {
         #expect(DashboardURL.blacksmithWorkflows(owner: " ") == nil)
         #expect(DashboardURL.blacksmithWorkflows(owner: "") == nil)
+        #expect(DashboardURL.githubLogin(organization: " ") == nil)
+        #expect(DashboardURL.githubLogin(organization: "") == nil)
+        #expect(DashboardURL.githubLogin(organization: "\n") == nil)
+    }
+
+    @Test("login redirect keeps the organization in one path segment")
+    func loginRedirectKeepsTheOrganizationInOnePathSegment() throws {
+        for owner in ["openclaw", "acme/org", "acme#org", "acme?org", "acme&org"] {
+            let workflows = try #require(DashboardURL.blacksmithWorkflows(owner: owner))
+            let login = try #require(DashboardURL.githubLogin(organization: owner))
+            let components = try #require(URLComponents(url: login, resolvingAgainstBaseURL: false))
+            #expect(components.scheme == "https")
+            #expect(components.host == "dashboardbackend.blacksmith.sh")
+            #expect(components.path == "/login/github")
+            #expect(components.fragment == nil)
+            #expect(components.queryItems?.map(\.name) == ["redirect"])
+            #expect(components.queryItems?.first?.value == workflows.absoluteString)
+        }
     }
 
     @Test("GitHub Actions encodes the organization and repository")
