@@ -36,10 +36,13 @@ final class BlacksmithLoginWindowController: NSWindowController, WKNavigationDel
     }
 
     override func showWindow(_ sender: Any?) {
+        guard let loginURL = DashboardURL.githubLogin(organization: organization) else {
+            complete(.failure(BlacksmithLoginError.missingOrganization))
+            return
+        }
         super.showWindow(sender)
         window?.makeKeyAndOrderFront(sender)
         NSApp.activate(ignoringOtherApps: true)
-        guard let loginURL = DashboardURL.githubLogin(organization: organization) else { return }
         webView.load(URLRequest(url: loginURL))
     }
 
@@ -70,6 +73,17 @@ final class BlacksmithLoginWindowController: NSWindowController, WKNavigationDel
         completed = true
         completion(result)
         close()
+    }
+}
+
+enum BlacksmithLoginError: LocalizedError {
+    case missingOrganization
+
+    var errorDescription: String? {
+        switch self {
+        case .missingOrganization:
+            "Enter an organization before signing in to Blacksmith."
+        }
     }
 }
 
