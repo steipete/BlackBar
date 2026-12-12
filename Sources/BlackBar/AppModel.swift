@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import WebKit
 
 @MainActor
 final class AppModel: ObservableObject {
@@ -47,12 +48,25 @@ final class AppModel: ObservableObject {
     var onSnapshotChange: (() -> Void)?
     var onPollIntervalChange: ((TimeInterval) -> Void)?
 
-    private let defaults = UserDefaults.standard
-    private let keychain = Keychain(service: "com.steipete.blackbar")
+    private let defaults: UserDefaults
+    private let keychain: any CookieStorage
+    private let session: URLSession
+    private let websiteDataStore: WKWebsiteDataStore
+    private var sessionGeneration = 0
     private var loginWindow: BlacksmithLoginWindowController?
     private var cachedCookieHeader: String?
 
-    init() {
+    init(
+        defaults: UserDefaults = .standard,
+        keychain: any CookieStorage = Keychain(service: "com.steipete.blackbar"),
+        session: URLSession = .shared,
+        websiteDataStore: WKWebsiteDataStore = .default(),
+        startServices: Bool = true
+    ) {
+        self.defaults = defaults
+        self.keychain = keychain
+        self.session = session
+        self.websiteDataStore = websiteDataStore
         owner = defaults.string(forKey: DefaultsKey.owner) ?? "openclaw"
         repoFilter = defaults.string(forKey: DefaultsKey.repoFilter) ?? ""
         let interval = defaults.double(forKey: DefaultsKey.pollInterval)
@@ -64,21 +78,26 @@ final class AppModel: ObservableObject {
         if let savedLaunchAtLogin = defaults.object(forKey: DefaultsKey.launchAtLoginEnabled) as? Bool {
             launchAtLoginEnabled = savedLaunchAtLogin
         } else {
-            launchAtLoginEnabled = LaunchAtLoginManager.isEnabled
+            launchAtLoginEnabled = startServices ? LaunchAtLoginManager.isEnabled : false
             defaults.set(launchAtLoginEnabled, forKey: DefaultsKey.launchAtLoginEnabled)
         }
-        updateLaunchAtLogin(enabled: launchAtLoginEnabled)
-        Task { await loadAuthState() }
+        if startServices {
+            updateLaunchAtLogin(enabled: launchAtLoginEnabled)
+            Task { await loadAuthState() }
+        }
     }
 
     func refresh() async {
+        let generation = sessionGeneration
         isRefreshing = true
-        defer { isRefreshing = false }
+        defer {
+            if generation == sessionGeneration { isRefreshing = false }
+        }
 
         do {
             let cookieHeader = try currentCookieHeader()
-            let client = BlacksmithDashboardClient(cookieHeader: cookieHeader)
-            async let blacksmithStatus = BlacksmithStatusClient.fetch()
+            let client = BlacksmithDashboardClient(cookieHeader: cookieHeader, session: session)
+            async let blacksmithStatus = BlacksmithStatusClient.fetch(session: session)
             async let usage = client.fetchUsage(owner: owner, repoFilter: repoFilter)
             let newUsage = try await usage
             let newStatus: BlacksmithStatus
@@ -91,6 +110,7 @@ final class AppModel: ObservableObject {
                 statusError = "Status unavailable: \(Self.errorMessage(error))"
             }
 
+            guard generation == sessionGeneration else { return }
             let newSnapshot = DashboardSnapshot(
                 status: newStatus,
                 usage: newUsage,
@@ -98,8 +118,9 @@ final class AppModel: ObservableObject {
                 error: statusError
             )
             apply(newSnapshot)
-            await refreshViewer(client: client)
+            await refreshViewer(client: client, generation: generation)
         } catch {
+            guard generation == sessionGeneration else { return }
             let failed = DashboardSnapshot(
                 status: snapshot.status,
                 usage: snapshot.usage,
@@ -111,16 +132,18 @@ final class AppModel: ObservableObject {
     }
 
     func loginWithGitHub() {
+        sessionGeneration += 1
+        let generation = sessionGeneration
+        isRefreshing = false
+        loginWindow?.close()
         let controller = BlacksmithLoginWindowController(owner: owner) { [weak self] result in
             Task { @MainActor in
-                guard let self else { return }
+                guard let self, generation == self.sessionGeneration else { return }
                 self.loginWindow = nil
                 switch result {
                 case .success(let cookieHeader):
                     do {
-                        try self.keychain.set(cookieHeader, account: "blacksmith-cookie")
-                        self.cachedCookieHeader = cookieHeader
-                        self.authState = .connected(login: nil)
+                        try self.establishSession(cookieHeader: cookieHeader)
                         await self.refresh()
                     } catch {
                         self.snapshot = self.snapshot.with(error: Self.errorMessage(error))
@@ -134,11 +157,24 @@ final class AppModel: ObservableObject {
         controller.showWindow(nil)
     }
 
+    func establishSession(cookieHeader: String) throws {
+        try keychain.set(cookieHeader, account: "blacksmith-cookie")
+        sessionGeneration += 1
+        isRefreshing = false
+        cachedCookieHeader = cookieHeader
+        authState = .connected(login: nil)
+    }
+
     func signOut() {
+        sessionGeneration += 1
+        loginWindow?.close()
+        loginWindow = nil
+        isRefreshing = false
         cachedCookieHeader = nil
         try? keychain.delete(account: "blacksmith-cookie")
         authState = .disconnected
         apply(.empty.with(error: "Blacksmith disconnected"))
+        Task { await BlacksmithCookies.remove(from: websiteDataStore) }
     }
 
     func openBlacksmith() {
@@ -166,11 +202,13 @@ final class AppModel: ObservableObject {
         throw AppError.missingCookie
     }
 
-    private func refreshViewer(client: BlacksmithDashboardClient) async {
+    private func refreshViewer(client: BlacksmithDashboardClient, generation: Int) async {
         do {
             let user = try await client.fetchUser()
+            guard generation == sessionGeneration else { return }
             authState = .connected(login: user.name ?? user.email)
         } catch {
+            guard generation == sessionGeneration else { return }
             authState = .connected(login: nil)
         }
     }

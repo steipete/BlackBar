@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Discard usage, viewer, and login results from before sign-out or credential replacement so delayed requests cannot restore a stale account. Thanks @SebTardif. #27
+- Use an isolated web login and clear legacy Blacksmith cookies on sign-out without removing unrelated domains. Thanks @SebTardif. #24
+- Encode login redirects as a single query value and reject blank organization names before opening the window. Thanks @SebTardif. #28
+
 ## 0.3.5 - 2026-11-15
 
 **Highlights:** Sparkle 2.10.1 brings upstream updater fixes.

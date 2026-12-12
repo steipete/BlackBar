@@ -30,6 +30,19 @@ struct DashboardURLTests {
         #expect(DashboardURL.blacksmithWorkflows(owner: "") == nil)
     }
 
+    @Test("login redirect is one encoded query value")
+    func loginRedirect() throws {
+        for owner in ["openclaw", "acme/org", "acme#org", "acme?org", "acme&org", "acme%org", "acme+org"] {
+            let login = try #require(DashboardURL.githubLogin(organization: owner))
+            let components = try #require(URLComponents(url: login, resolvingAgainstBaseURL: false))
+            #expect(components.fragment == nil)
+            #expect(components.percentEncodedQuery?.contains("+") == false)
+            #expect(components.queryItems?.map(\.name) == ["redirect"])
+            #expect(components.queryItems?.first?.value == DashboardURL.blacksmithWorkflows(owner: owner)?.absoluteString)
+        }
+        #expect(DashboardURL.githubLogin(organization: " \n") == nil)
+    }
+
     @Test("GitHub Actions encodes the organization and repository")
     func gitHubActionsEncodesPath() throws {
         let org = try #require(DashboardURL.gitHubActions(owner: "acme org", repository: ""))

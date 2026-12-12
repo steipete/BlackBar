@@ -1,7 +1,13 @@
 import Foundation
 import Security
 
-struct Keychain {
+protocol CookieStorage {
+    func set(_ value: String, account: String) throws
+    func get(account: String) throws -> String?
+    func delete(account: String) throws
+}
+
+struct Keychain: CookieStorage {
     var service: String
 
     func set(_ value: String, account: String) throws {

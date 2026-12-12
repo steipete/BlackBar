@@ -3,11 +3,13 @@ import Foundation
 struct BlacksmithDashboardClient {
     private let baseURL = URL(string: "https://dashboardbackend.blacksmith.sh/api")!
     private let cookieHeader: String
+    private let session: URLSession
     private static let fractionalISO8601 = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
     private static let wholeSecondISO8601 = Date.ISO8601FormatStyle()
 
-    init(cookieHeader: String) {
+    init(cookieHeader: String, session: URLSession = .shared) {
         self.cookieHeader = cookieHeader
+        self.session = session
     }
 
     func fetchUser() async throws -> BlacksmithUser {
@@ -119,7 +121,7 @@ struct BlacksmithDashboardClient {
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("https://app.blacksmith.sh", forHTTPHeaderField: "Origin")
         request.setValue("https://app.blacksmith.sh/", forHTTPHeaderField: "Referer")
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await session.data(for: request)
         try HTTP.validate(response: response, data: data)
         return data
     }
