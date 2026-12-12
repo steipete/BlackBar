@@ -1,9 +1,9 @@
 import Foundation
 
 enum BlacksmithStatusClient {
-    static func fetch() async throws -> BlacksmithStatus {
+    static func fetch(session: URLSession = .shared) async throws -> BlacksmithStatus {
         let url = URL(string: "https://status.blacksmith.sh/summary.json")!
-        let (data, response) = try await URLSession.shared.data(from: url)
+        let (data, response) = try await session.data(from: url)
         try HTTP.validate(response: response, data: data)
         let summary = try JSONDecoder().decode(StatusSummaryResponse.self, from: data)
         return BlacksmithStatus(

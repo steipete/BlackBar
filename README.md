@@ -38,7 +38,7 @@ open -a BlackBar
 
 Then click its menu bar item, choose **Login with GitHub**, and finish the Blacksmith sign-in in the WebKit window. The app has no Dock icon.
 
-The Blacksmith session cookie is stored in macOS Keychain and cached in memory while the app is running. **Sign Out** removes it.
+The Blacksmith session cookie is stored in macOS Keychain and cached in memory while the app is running. **Sign Out** removes it and clears the saved Blacksmith web session. Each login uses an isolated, temporary browser session; late refresh responses cannot reconnect a signed-out account or overwrite a new login.
 
 ## What it shows
 

@@ -6,6 +6,18 @@ enum DashboardURL {
         return URL(string: "https://app.blacksmith.sh/\(owner)/runs/workflows")
     }
 
+    static func githubLogin(organization: String) -> URL? {
+        guard let redirect = blacksmithWorkflows(owner: organization)?.absoluteString else { return nil }
+        var components = URLComponents()
+        components.scheme = "https"
+        components.host = "dashboardbackend.blacksmith.sh"
+        components.path = "/login/github"
+        components.queryItems = [URLQueryItem(name: "redirect", value: redirect)]
+        // Form-style query decoders treat an unescaped plus as a space.
+        components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        return components.url
+    }
+
     static func gitHubActions(owner: String, repository: String) -> URL? {
         guard let owner = pathSegment(owner) else { return nil }
         let trimmedRepository = repository.trimmingCharacters(in: .whitespacesAndNewlines)
