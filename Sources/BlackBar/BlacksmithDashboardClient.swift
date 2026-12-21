@@ -1,6 +1,7 @@
 import Foundation
 
 struct BlacksmithDashboardClient {
+    private static let jobDisplayLimit = 20
     private let baseURL = URL(string: "https://dashboardbackend.blacksmith.sh/api")!
     private let cookieHeader: String
     private let session: URLSession
@@ -13,7 +14,7 @@ struct BlacksmithDashboardClient {
     }
 
     func fetchUser() async throws -> BlacksmithUser {
-        let data = try await request(path: "user")
+        let data = try await request(url: baseURL.appending(path: "user"))
         return try JSONDecoder().decode(BlacksmithUser.self, from: data)
     }
 
@@ -22,7 +23,7 @@ struct BlacksmithDashboardClient {
         let historyStart = end.addingTimeInterval(-24 * 60 * 60)
 
         async let currentCoreUsage = fetchCurrentCoreUsage(owner: owner)
-        async let coreUsageSamples = fetchCoreUsageTimeseries(owner: owner)
+        async let coreUsageSamples = fetchCoreUsageTimeseries(owner: owner, start: historyStart, end: end)
         let repoNeedle = repoFilter.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         // The histogram endpoint is org-wide, so hide it when the rest of the view is repo-scoped.
         async let workflowDistribution: [WorkflowRunDistributionBucket] = repoNeedle.isEmpty
@@ -33,14 +34,11 @@ struct BlacksmithDashboardClient {
         let distribution = (try? await workflowDistribution) ?? []
 
         let start = end.addingTimeInterval(-12 * 60 * 60)
-        var components = URLComponents(url: baseURL.appending(path: "user/github/orgs/\(owner)/metrics/actions/jobs/runs"), resolvingAgainstBaseURL: false)!
-        components.queryItems = [
-            URLQueryItem(name: "start_date", value: Self.isoString(from: start)),
-            URLQueryItem(name: "end_date", value: Self.isoString(from: end)),
-            URLQueryItem(name: "limit", value: "200")
-        ]
-        guard let url = components.url else { throw URLError(.badURL) }
-        let jobs = try Self.decodeJobRuns(from: try await request(url: url))
+        let jobData = try await metrics(
+            owner: owner, path: "actions/jobs/runs", start: start, end: end,
+            option: URLQueryItem(name: "limit", value: "200")
+        )
+        let jobs = try Self.decodeJobRuns(from: jobData)
         let relevantJobs = jobs.filter { job in
             guard !repoNeedle.isEmpty else { return true }
             let repo = job.repositoryName.lowercased()
@@ -48,30 +46,28 @@ struct BlacksmithDashboardClient {
         }
 
         let active = relevantJobs.filter { $0.status.normalizedRunStatus == "in_progress" }
-        let queued = relevantJobs.filter { $0.status.normalizedRunStatus == "queued" }
         let statusCounts = Dictionary(grouping: relevantJobs, by: { $0.status.normalizedRunStatus })
             .mapValues(\.count)
         let runnerTypes = Array(Set(relevantJobs.compactMap(\.runnerType))).sorted()
-        let activeRuns = active.prefix(20).map(Self.workflowRun)
-        let recentJobs = relevantJobs.prefix(20).map(Self.workflowRun)
+        let activeRuns = active.prefix(Self.jobDisplayLimit).map(Self.workflowRun)
+        let recentJobs = relevantJobs.prefix(Self.jobDisplayLimit).map(Self.workflowRun)
 
         return BlacksmithUsage(
             activeVCPU: core.total.vcpus,
             activeJobs: core.total.jobs,
-            queuedJobs: queued.count,
-            runs: Array(activeRuns),
-            recentJobs: Array(recentJobs),
+            queuedJobs: statusCounts["queued", default: 0],
+            runs: activeRuns,
+            recentJobs: recentJobs,
             fetchedJobs: relevantJobs.count,
             statusCounts: statusCounts,
             runnerTypes: runnerTypes,
-            historyVCPU: samples.map(\.total.vcpus),
-            historySamples: samples.map(\.historySample),
+            historySamples: samples,
             workflowDistribution: distribution,
             platformUsage: core.platformUsage
         )
     }
 
-    fileprivate static func decodeJobRuns(from data: Data) throws -> [BlacksmithJobRun] {
+    static func decodeJobRuns(from data: Data) throws -> [BlacksmithJobRun] {
         try JSONDecoder().decode([BlacksmithJobRun].self, from: data)
     }
 
@@ -83,35 +79,18 @@ struct BlacksmithDashboardClient {
             workflowName: job.workflowName,
             url: job.githubURL,
             activeVCPU: job.vcpu,
-            activeJobs: job.status.normalizedRunStatus == "in_progress" ? 1 : 0,
-            queuedJobs: job.status.normalizedRunStatus == "queued" ? 1 : 0,
-            jobs: [
-                JobUsage(
-                    id: job.id,
-                    name: job.name,
-                    status: job.status,
-                    url: job.githubURL,
-                    vcpu: job.vcpu,
-                    labels: [job.runnerType ?? "unknown"]
-                )
-            ],
             status: job.status,
             branchName: job.branchName,
             runnerType: job.runnerType,
             runnerName: job.runnerName,
             actorLogin: job.actor?.login,
             pullRequestNumber: job.pullRequest?.number,
-            pullRequestURL: job.pullRequest?.htmlURL,
             commitSHA: job.headCommit?.sha,
             commitMessage: job.headCommit?.message,
             startedAt: Self.date(from: job.startedAt),
             updatedAt: Self.date(from: job.updatedAt),
             durationSeconds: job.durationSeconds
         )
-    }
-
-    private func request(path: String) async throws -> Data {
-        try await request(url: baseURL.appending(path: path))
     }
 
     private func request(url: URL) async throws -> Data {
@@ -126,37 +105,38 @@ struct BlacksmithDashboardClient {
         return data
     }
 
-    private func fetchCurrentCoreUsage(owner: String) async throws -> CoreUsageSnapshot {
-        let data = try await request(path: "user/github/orgs/\(owner)/metrics/core-usage/current")
+    private func metricsURL(owner: String, path: String) -> URL {
+        baseURL.appending(path: "user/github/orgs").appending(component: owner).appending(path: "metrics/\(path)")
+    }
+
+    private func metrics(owner: String, path: String, start: Date, end: Date, option: URLQueryItem) async throws -> Data {
+        let url = metricsURL(owner: owner, path: path).appending(queryItems: [
+            URLQueryItem(name: "start_date", value: start.formatted(Self.fractionalISO8601)),
+            URLQueryItem(name: "end_date", value: end.formatted(Self.fractionalISO8601)),
+            option
+        ])
+        return try await request(url: url)
+    }
+
+    private func fetchCurrentCoreUsage(owner: String) async throws -> CoreUsageHistorySample {
+        let data = try await request(url: metricsURL(owner: owner, path: "core-usage/current"))
         return try CoreUsagePayloadDecoder.currentSnapshot(from: data)
     }
 
-    private func fetchCoreUsageTimeseries(owner: String) async throws -> [CoreUsageSnapshot] {
-        let end = Date()
-        let start = end.addingTimeInterval(-24 * 60 * 60)
-        var components = URLComponents(url: baseURL.appending(path: "user/github/orgs/\(owner)/metrics/core-usage/timeseries"), resolvingAgainstBaseURL: false)!
-        components.queryItems = [
-            URLQueryItem(name: "window_size", value: "15"),
-            URLQueryItem(name: "start_date", value: Self.isoString(from: start)),
-            URLQueryItem(name: "end_date", value: Self.isoString(from: end))
-        ]
-        guard let url = components.url else { throw URLError(.badURL) }
-        return try CoreUsagePayloadDecoder.timeseriesSnapshots(from: try await request(url: url))
+    private func fetchCoreUsageTimeseries(owner: String, start: Date, end: Date) async throws -> [CoreUsageHistorySample] {
+        let data = try await metrics(
+            owner: owner, path: "core-usage/timeseries", start: start, end: end,
+            option: URLQueryItem(name: "window_size", value: "15")
+        )
+        return try CoreUsagePayloadDecoder.timeseriesSnapshots(from: data)
     }
 
     private func fetchWorkflowRunDistribution(owner: String, start: Date, end: Date) async throws -> [WorkflowRunDistributionBucket] {
-        var components = URLComponents(url: baseURL.appending(path: "user/github/orgs/\(owner)/metrics/actions/workflows/runs/histogram"), resolvingAgainstBaseURL: false)!
-        components.queryItems = [
-            URLQueryItem(name: "start_date", value: Self.isoString(from: start)),
-            URLQueryItem(name: "end_date", value: Self.isoString(from: end)),
-            URLQueryItem(name: "bucket_count", value: "24")
-        ]
-        guard let url = components.url else { throw URLError(.badURL) }
-        return try WorkflowRunHistogramDecoder.buckets(from: try await request(url: url))
-    }
-
-    private static func isoString(from date: Date) -> String {
-        date.formatted(Self.fractionalISO8601)
+        let data = try await metrics(
+            owner: owner, path: "actions/workflows/runs/histogram", start: start, end: end,
+            option: URLQueryItem(name: "bucket_count", value: "24")
+        )
+        return try WorkflowRunHistogramDecoder.buckets(from: data)
     }
 
     fileprivate static func date(from string: String?) -> Date? {
@@ -166,52 +146,17 @@ struct BlacksmithDashboardClient {
     }
 }
 
-struct CoreUsageSnapshot {
-    var amd64: CoreUsage
-    var arm64: CoreUsage
-    var macos: CoreUsage
-
-    init(usage: CoreUsageResponse) {
-        amd64 = usage.amd64
-        arm64 = usage.arm64
-        macos = usage.macos
-    }
-
-    static let empty = CoreUsageSnapshot(
-        usage: CoreUsageResponse(amd64: .zero, arm64: .zero, macos: .zero)
-    )
-
-    var total: CoreUsage {
-        CoreUsage(
-            vcpus: amd64.vcpus + arm64.vcpus + macos.vcpus,
-            jobs: amd64.jobs + arm64.jobs + macos.jobs
-        )
-    }
-
-    var platformUsage: [String: CoreUsage] {
-        [
-            "amd64": amd64,
-            "arm64": arm64,
-            "macos": macos
-        ]
-    }
-
-    var historySample: CoreUsageHistorySample {
-        CoreUsageHistorySample(amd64: amd64, arm64: arm64, macos: macos)
-    }
-}
-
 enum CoreUsagePayloadDecoder {
-    static func currentSnapshot(from data: Data) throws -> CoreUsageSnapshot {
+    static func currentSnapshot(from data: Data) throws -> CoreUsageHistorySample {
         guard !isEmptyOrNull(data) else { return .empty }
         let response = try JSONDecoder().decode(CoreUsageCurrentResponse.self, from: data)
-        return response.currentUsage.map(CoreUsageSnapshot.init(usage:)) ?? .empty
+        return response.currentUsage ?? .empty
     }
 
-    static func timeseriesSnapshots(from data: Data) throws -> [CoreUsageSnapshot] {
+    static func timeseriesSnapshots(from data: Data) throws -> [CoreUsageHistorySample] {
         guard !isEmptyOrNull(data) else { return [] }
         let response = try JSONDecoder().decode(CoreUsageTimeseriesResponse.self, from: data)
-        return response.timeseries.map { $0.usage.map(CoreUsageSnapshot.init(usage:)) ?? .empty }
+        return (response.timeseries ?? []).map { $0.usage ?? .empty }
     }
 
     fileprivate static func isEmptyOrNull(_ data: Data) -> Bool {
@@ -223,13 +168,12 @@ enum WorkflowRunHistogramDecoder {
     static func buckets(from data: Data) throws -> [WorkflowRunDistributionBucket] {
         guard !CoreUsagePayloadDecoder.isEmptyOrNull(data) else { return [] }
         let response = try JSONDecoder().decode(WorkflowRunHistogramResponse.self, from: data)
-        return response.buckets.compactMap { bucket in
+        return (response.buckets ?? []).compactMap { bucket in
             guard let start = BlacksmithDashboardClient.date(from: bucket.start),
-                  let end = BlacksmithDashboardClient.date(from: bucket.end)
+                  BlacksmithDashboardClient.date(from: bucket.end) != nil
             else { return nil }
             return WorkflowRunDistributionBucket(
                 start: start,
-                end: end,
                 successCount: bucket.successCount,
                 failureCount: bucket.failureCount,
                 cancelledCount: bucket.cancelledCount,
@@ -242,8 +186,8 @@ enum WorkflowRunHistogramDecoder {
     }
 }
 
-struct CoreUsageCurrentResponse: Decodable {
-    var currentUsage: CoreUsageResponse?
+private struct CoreUsageCurrentResponse: Decodable {
+    var currentUsage: CoreUsageHistorySample?
 
     enum CodingKeys: String, CodingKey {
         case currentUsage = "current_usage"
@@ -251,16 +195,7 @@ struct CoreUsageCurrentResponse: Decodable {
 }
 
 private struct WorkflowRunHistogramResponse: Decodable {
-    var buckets: [WorkflowRunHistogramBucket]
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        buckets = try container.decodeIfPresent([WorkflowRunHistogramBucket].self, forKey: .buckets) ?? []
-    }
-
-    enum CodingKeys: String, CodingKey {
-        case buckets
-    }
+    var buckets: [WorkflowRunHistogramBucket]?
 }
 
 private struct WorkflowRunHistogramBucket: Decodable {
@@ -287,38 +222,17 @@ private struct WorkflowRunHistogramBucket: Decodable {
     }
 }
 
-struct CoreUsageTimeseriesResponse: Decodable {
-    var timeseries: [CoreUsageTimeseriesPoint]
+private struct CoreUsageTimeseriesResponse: Decodable {
+    var timeseries: [Point]?
 
-    enum CodingKeys: String, CodingKey {
-        case timeseries
-    }
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        timeseries = try container.decodeIfPresent([CoreUsageTimeseriesPoint].self, forKey: .timeseries) ?? []
+    struct Point: Decodable {
+        var usage: CoreUsageHistorySample?
     }
 }
 
-struct CoreUsageTimeseriesPoint: Decodable {
-    var usage: CoreUsageResponse?
-}
-
-struct CoreUsageResponse: Decodable {
-    var amd64: CoreUsage
-    var arm64: CoreUsage
-    var macos: CoreUsage
-
-    enum CodingKeys: String, CodingKey {
-        case amd64
-        case arm64
-        case macos
-    }
-
-    init(amd64: CoreUsage, arm64: CoreUsage, macos: CoreUsage) {
-        self.amd64 = amd64
-        self.arm64 = arm64
-        self.macos = macos
+extension CoreUsageHistorySample: Decodable {
+    private enum CodingKeys: String, CodingKey {
+        case amd64, arm64, macos
     }
 
     init(from decoder: Decoder) throws {
@@ -329,18 +243,12 @@ struct CoreUsageResponse: Decodable {
     }
 }
 
-private extension CoreUsage {
-    static let zero = CoreUsage(vcpus: 0, jobs: 0)
-}
-
 struct BlacksmithUser: Decodable {
-    var id: Int?
     var name: String?
     var email: String?
-    var username: String?
 }
 
-private struct BlacksmithJobRun: Decodable {
+struct BlacksmithJobRun: Decodable {
     var id: Int64
     var name: String
     var status: String
@@ -348,7 +256,6 @@ private struct BlacksmithJobRun: Decodable {
     var repositoryName: String
     var githubURL: String
     var runnerType: String?
-    var title: String?
     var branchName: String?
     var runnerName: String?
     var actor: BlacksmithActor?
@@ -370,7 +277,6 @@ private struct BlacksmithJobRun: Decodable {
         case repositoryName = "repository_name"
         case githubURL = "github_url"
         case runnerType = "runner_type"
-        case title
         case branchName = "branch_name"
         case runnerName = "runner_name"
         case actor
@@ -382,21 +288,15 @@ private struct BlacksmithJobRun: Decodable {
     }
 }
 
-private struct BlacksmithActor: Decodable {
+struct BlacksmithActor: Decodable {
     var login: String?
 }
 
-private struct BlacksmithPullRequest: Decodable {
+struct BlacksmithPullRequest: Decodable {
     var number: Int?
-    var htmlURL: String?
-
-    enum CodingKeys: String, CodingKey {
-        case number
-        case htmlURL = "html_url"
-    }
 }
 
-private struct BlacksmithHeadCommit: Decodable {
+struct BlacksmithHeadCommit: Decodable {
     var sha: String?
     var message: String?
 }
@@ -409,17 +309,5 @@ enum RunnerLabel {
         }
         let digits = lower[range].prefix { $0.isNumber }
         return Int(digits) ?? 0
-    }
-}
-
-private extension String {
-    var normalizedRunStatus: String {
-        lowercased().replacingOccurrences(of: "-", with: "_")
-    }
-}
-
-enum JobRunListDecoder {
-    static func count(from data: Data) throws -> Int {
-        try BlacksmithDashboardClient.decodeJobRuns(from: data).count
     }
 }

@@ -27,18 +27,6 @@ struct CoreUsageDecodingTests {
         #expect(snapshot.total == CoreUsage(vcpus: 0, jobs: 0))
     }
 
-    @Test("timeseries tolerates null usage points")
-    func timeseriesToleratesNullUsagePoints() throws {
-        let data = Data(#"{"timeseries":[{"usage":null},{"usage":{"amd64":{"vcpus":2,"jobs":1},"arm64":null,"macos":{"vcpus":0,"jobs":0}}}]}"#.utf8)
-
-        let response = try JSONDecoder().decode(CoreUsageTimeseriesResponse.self, from: data)
-
-        #expect(response.timeseries.count == 2)
-        #expect(response.timeseries[0].usage == nil)
-        #expect(response.timeseries[1].usage?.amd64 == CoreUsage(vcpus: 2, jobs: 1))
-        #expect(response.timeseries[1].usage?.arm64 == CoreUsage(vcpus: 0, jobs: 0))
-    }
-
     @Test("timeseries preserves null usage points as zero samples")
     func timeseriesPreservesNullUsagePointsAsZeroSamples() throws {
         let data = Data(#"{"timeseries":[{"usage":null},{"usage":{"amd64":{"vcpus":2,"jobs":1},"arm64":null,"macos":{"vcpus":0,"jobs":0}}}]}"#.utf8)
@@ -48,6 +36,8 @@ struct CoreUsageDecodingTests {
         #expect(snapshots.count == 2)
         #expect(snapshots[0].total == CoreUsage(vcpus: 0, jobs: 0))
         #expect(snapshots[1].total == CoreUsage(vcpus: 2, jobs: 1))
+        #expect(snapshots[1].arm64 == .zero)
+        #expect(snapshots[1].platformUsage["amd64"] == CoreUsage(vcpus: 2, jobs: 1))
     }
 
     @Test("timeseries can be an empty body")

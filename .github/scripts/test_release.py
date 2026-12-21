@@ -63,12 +63,9 @@ Load command 11
         with self.assertRaises(AssertionError):
             release.metadata()
 
-    def test_cross_platform_version_drift_is_rejected(self):
-        release.CONFIG['app'] = 'Nameplate'
-        path = self.root / 'linux/nameplate'
-        path.mkdir(parents=True)
-        (path / 'Cargo.toml').write_text('version = "1.2.2"\n')
-        with self.assertRaisesRegex(AssertionError, 'version mismatch'):
+    def test_zero_build_is_rejected(self):
+        (self.root / 'version.env').write_text('MARKETING_VERSION=1.2.3\nBUILD_NUMBER=0\n')
+        with self.assertRaisesRegex(AssertionError, 'BUILD_NUMBER'):
             release.metadata()
 
     def test_dry_run_cannot_publish(self):

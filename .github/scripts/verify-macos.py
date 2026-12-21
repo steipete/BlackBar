@@ -42,8 +42,6 @@ for path in app.rglob('*'):
 subprocess.run(['codesign', '--verify', '--deep', '--strict', '-R', f'=anchor apple generic and certificate leaf[subject.OU] = "Y5PE65HELJ" and identifier "{config["bundle_id"]}"', str(app)], check=True)
 subprocess.run(['spctl', '--assess', '--type', 'execute', '--verbose=2', str(app)], check=True)
 subprocess.run(['xcrun', 'stapler', 'validate', str(app)], check=True)
-if config['app'] == 'Nameplate':
-    subprocess.run([str(app / 'Contents/Helpers/nameplate'), '--help'], check=True)
 for arch in sorted(required):
     with tempfile.TemporaryDirectory() as home:
         environment = dict(os.environ, HOME=home, CFFIXED_USER_HOME=home)

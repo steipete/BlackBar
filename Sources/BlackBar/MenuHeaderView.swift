@@ -60,8 +60,8 @@ struct MenuHeaderView: View {
         return values.map { value in
             CoreUsageHistorySample(
                 amd64: CoreUsage(vcpus: max(0, value), jobs: 0),
-                arm64: CoreUsage(vcpus: 0, jobs: 0),
-                macos: CoreUsage(vcpus: 0, jobs: 0)
+                arm64: .zero,
+                macos: .zero
             )
         }
     }
@@ -300,6 +300,7 @@ private struct WorkflowRunDistributionChart: View {
     private struct Model {
         var buckets: [WorkflowRunDistributionBucket]
         var points: [Point]
+        var presentStatuses: [String]
         var maxCount: Int
         var maxDuration: Double
         var axisDates: [Date]
@@ -397,7 +398,7 @@ private struct WorkflowRunDistributionChart: View {
                 .frame(height: 14, alignment: .leading)
 
             HStack(spacing: 10) {
-                ForEach(Self.presentStatuses(in: model.buckets), id: \.self) { status in
+                ForEach(model.presentStatuses, id: \.self) { status in
                     LegendChip(label: status, color: Self.color(for: status))
                 }
                 LegendChip(label: "avg", color: Self.durationColor)
@@ -408,18 +409,6 @@ private struct WorkflowRunDistributionChart: View {
 
     private static let statuses = ["success", "cancelled", "failure", "running", "queued"]
 
-    /// Legend only lists statuses that occur in the window, so the chips fit the menu width.
-    private static func presentStatuses(in buckets: [WorkflowRunDistributionBucket]) -> [String] {
-        var counts: [String: Int] = [:]
-        for bucket in buckets {
-            counts["success", default: 0] += bucket.successCount
-            counts["cancelled", default: 0] += bucket.cancelledCount
-            counts["failure", default: 0] += bucket.failureCount
-            counts["running", default: 0] += bucket.inProgressCount
-            counts["queued", default: 0] += bucket.queuedCount
-        }
-        return self.statuses.filter { counts[$0, default: 0] > 0 }
-    }
     private static let durationColor = Color.primary.opacity(0.82)
     private static let selectionBandColor = Color(nsColor: .labelColor).opacity(0.1)
 
@@ -434,10 +423,13 @@ private struct WorkflowRunDistributionChart: View {
             points.append(Point(bucket: bucket, status: "running", count: bucket.inProgressCount))
             points.append(Point(bucket: bucket, status: "queued", count: bucket.queuedCount))
         }
+        points.removeAll { $0.count <= 0 }
+        let present = Set(points.map(\.status))
         let axisDates = [buckets.first?.start, buckets.dropFirst(buckets.count / 2).first?.start, buckets.last?.start].compactMap(\.self)
         return Model(
             buckets: buckets,
-            points: points.filter { $0.count > 0 },
+            points: points,
+            presentStatuses: statuses.filter(present.contains),
             maxCount: max(buckets.map(\.totalCount).max() ?? 0, 1),
             maxDuration: max(buckets.compactMap(\.avgDurationSeconds).max() ?? 0, 1),
             axisDates: axisDates
@@ -528,7 +520,7 @@ private struct UsageTrendChart: View {
 
     var body: some View {
         Canvas { context, size in
-            let samples = self.samples.isEmpty ? [CoreUsageHistorySample(amd64: .init(vcpus: 0, jobs: 0), arm64: .init(vcpus: 0, jobs: 0), macos: .init(vcpus: 0, jobs: 0))] : self.samples
+            let samples = self.samples.isEmpty ? [.empty] : self.samples
             let maxTotal = max(samples.map(\.total.vcpus).max() ?? 0, 1)
 
             self.drawGrid(in: &context, size: size)

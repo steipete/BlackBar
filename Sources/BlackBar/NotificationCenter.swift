@@ -10,11 +10,7 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate {
     private var didSetDelegate = false
     private var authorizationRequested = false
 
-    override init() {
-        super.init()
-    }
-
-    func prepareIfNeeded() {
+    private func prepareIfNeeded() {
         if !didSetDelegate {
             center.delegate = self
             didSetDelegate = true
@@ -32,38 +28,34 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    func post(id: String, title: String, body: String, url: URL?) async {
+    func post(_ event: NotificationEvent) async {
         prepareIfNeeded()
         let settings = await center.notificationSettings()
         guard settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else { return }
 
         let content = UNMutableNotificationContent()
-        content.title = title
-        content.body = body
-        if let url {
+        content.title = event.title
+        content.body = event.body
+        if let url = event.url {
             content.userInfo = ["url": url.absoluteString]
         }
 
-        let request = UNNotificationRequest(identifier: id, content: content, trigger: nil)
+        let request = UNNotificationRequest(identifier: event.id, content: content, trigger: nil)
         do {
             try await center.add(request)
         } catch {
-            // Posting failures are silent; the menu bar remains the source of truth.
+            NSLog("BlackBar notification failed (code %ld)", (error as NSError).code)
         }
-    }
-
-    func post(_ event: NotificationEvent) async {
-        await post(id: event.id, title: event.title, body: event.body, url: event.url)
     }
 
     func sendTestNotification() async {
         await requestAuthorizationIfNeeded()
-        await post(
+        await post(NotificationEvent(
             id: "blackbar.test.\(UUID().uuidString)",
             title: "BlackBar",
             body: "Notifications are working.",
             url: nil
-        )
+        ))
     }
 
     nonisolated func userNotificationCenter(

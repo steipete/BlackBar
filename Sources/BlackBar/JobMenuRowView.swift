@@ -94,13 +94,9 @@ struct JobMenuRowView: View {
         self.run.title.isEmpty ? self.run.workflowName : self.run.title
     }
 
-    private var normalizedStatus: String {
-        let status = self.run.status.isEmpty ? self.run.jobs.first?.status ?? "" : self.run.status
-        return status.lowercased().replacingOccurrences(of: "-", with: "_")
-    }
-
     private var statusLabel: String {
-        switch self.normalizedStatus {
+        let status = self.run.status.normalizedRunStatus
+        switch status {
         case "in_progress":
             return "running"
         case "queued":
@@ -114,12 +110,12 @@ struct JobMenuRowView: View {
         case "skipped":
             return "skipped"
         default:
-            return self.normalizedStatus.isEmpty ? "job" : self.normalizedStatus.replacingOccurrences(of: "_", with: " ")
+            return status.isEmpty ? "job" : status.replacingOccurrences(of: "_", with: " ")
         }
     }
 
     private var statusIcon: String {
-        switch self.normalizedStatus {
+        switch self.run.status.normalizedRunStatus {
         case "in_progress", "queued":
             return "play.circle"
         case "success":
@@ -134,7 +130,7 @@ struct JobMenuRowView: View {
     }
 
     private var statusColor: Color {
-        switch self.normalizedStatus {
+        switch self.run.status.normalizedRunStatus {
         case "in_progress", "queued":
             return .blue
         case "success":

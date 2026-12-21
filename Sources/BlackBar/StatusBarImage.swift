@@ -13,16 +13,7 @@ enum StatusBarImage {
     }
 
     static func renderGraph(history: [Int], active: Int) -> NSImage {
-        Self.renderGraph(history: history, active: active, scale: 1, isTemplate: true)
-    }
-
-    private static func renderGraph(
-        history: [Int],
-        active: Int,
-        scale: CGFloat,
-        isTemplate: Bool
-    ) -> NSImage {
-        let size = NSSize(width: Metrics.imageSize.width * scale, height: Metrics.imageSize.height * scale)
+        let size = Metrics.imageSize
         let image = NSImage(size: size)
         image.lockFocusFlipped(false)
 
@@ -31,39 +22,23 @@ enum StatusBarImage {
 
         let graphRect = NSRect(
             x: 0,
-            y: Metrics.graphTopPadding * scale,
-            width: size.width - Metrics.graphTrailingPadding * scale,
-            height: Metrics.graphHeight * scale
+            y: Metrics.graphTopPadding,
+            width: size.width - Metrics.graphTrailingPadding,
+            height: Metrics.graphHeight
         )
-        drawGraph(
-            history: history,
-            in: graphRect,
-            active: active,
-            activeColor: NSColor.labelColor,
-            inactiveColor: NSColor.labelColor.withAlphaComponent(0.35),
-            barWidth: Metrics.barWidth * scale,
-            spacing: Metrics.spacing * scale,
-            cornerRadius: Metrics.cornerRadius * scale
-        )
-
+        drawGraph(history: history, in: graphRect, active: active)
         image.unlockFocus()
-        image.isTemplate = isTemplate
+        image.isTemplate = true
         return image
     }
 
-    private static func drawGraph(
-        history: [Int],
-        in rect: NSRect,
-        active: Int,
-        activeColor: NSColor,
-        inactiveColor: NSColor,
-        barWidth: CGFloat,
-        spacing: CGFloat,
-        cornerRadius: CGFloat
-    ) {
+    private static func drawGraph(history: [Int], in rect: NSRect, active: Int) {
+        let activeColor = NSColor.labelColor
+        let inactiveColor = activeColor.withAlphaComponent(0.35)
+        let step = Metrics.barWidth + Metrics.spacing
         let values = Array(history.suffix(Metrics.maxBars))
         let maxValue = max(values.max() ?? active, active, 1)
-        let startX = rect.maxX - CGFloat(values.count) * (barWidth + spacing)
+        let startX = rect.maxX - CGFloat(values.count) * step
 
         inactiveColor.setStroke()
         let baseline = NSBezierPath()
@@ -73,10 +48,10 @@ enum StatusBarImage {
 
         for (index, value) in values.enumerated() {
             let height = max(CGFloat(2), rect.height * CGFloat(value) / CGFloat(maxValue))
-            let x = max(rect.minX, startX + CGFloat(index) * (barWidth + spacing))
+            let x = max(rect.minX, startX + CGFloat(index) * step)
             let y = rect.minY
-            let barRect = NSRect(x: x, y: y, width: barWidth, height: height)
-            let path = NSBezierPath(roundedRect: barRect, xRadius: cornerRadius, yRadius: cornerRadius)
+            let barRect = NSRect(x: x, y: y, width: Metrics.barWidth, height: height)
+            let path = NSBezierPath(roundedRect: barRect, xRadius: Metrics.cornerRadius, yRadius: Metrics.cornerRadius)
             (value == 0 ? inactiveColor : activeColor).setFill()
             path.fill()
         }

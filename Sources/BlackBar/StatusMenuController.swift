@@ -91,10 +91,6 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         self.model.openBlacksmith()
     }
 
-    @objc private func openBlacksmithStatus() {
-        self.model.openBlacksmithStatus()
-    }
-
     @objc private func openGitHubActions() {
         self.model.openGitHubActions()
     }
@@ -105,11 +101,6 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         } else {
             self.model.signOut()
         }
-    }
-
-    @objc private func openRun(_ sender: NSMenuItem) {
-        guard let urlString = sender.representedObject as? String, let url = URL(string: urlString) else { return }
-        NSWorkspace.shared.open(url)
     }
 
     private func openURLString(_ urlString: String) {
@@ -138,7 +129,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         self.menu.addItem(self.statusActionItem())
         self.menu.addItem(self.actionItem("Open GitHub Actions", action: #selector(self.openGitHubActions), image: "arrow.up.right.square"))
         self.menu.addItem(self.actionItem(self.model.authState == .disconnected ? "Login with GitHub" : "Sign Out", action: #selector(self.loginOrSignOut), image: "person.crop.circle"))
-        if SparkleController.shared.updateStatus.isUpdateReady {
+        if SparkleController.shared.isUpdateReady {
             self.menu.addItem(self.actionItem("Update Ready, Restart Now?", action: #selector(self.installUpdate), image: "arrow.down.circle"))
         }
         self.menu.addItem(self.actionItem("Settings…", action: #selector(self.openSettings), image: "gearshape"))
@@ -255,7 +246,6 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     private func jobItem(for run: WorkflowRunUsage, isFallback: Bool) -> NSMenuItem {
         let item = NSMenuItem(title: "", action: nil, keyEquivalent: "")
         item.isEnabled = true
-        item.representedObject = run.url
         item.toolTip = self.jobTooltip(for: run)
         let highlightState = MenuItemHighlightState()
         item.view = MenuItemHostingView(
@@ -317,15 +307,15 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
 
     private func refreshViewHeights(in menu: NSMenu, width: CGFloat = Metrics.menuWidth) {
         for item in menu.items {
-            guard let view = item.view, let measuring = view as? MenuItemMeasuring else { continue }
-            let height = measuring.measuredHeight(width: width)
+            guard let view = item.view as? MenuItemHostingView else { continue }
+            let height = view.measuredHeight(width: width)
             view.frame = NSRect(x: 0, y: 0, width: width, height: height)
         }
     }
 
     private func updateHighlights(in menu: NSMenu, highlightedItem: NSMenuItem?) {
         for item in menu.items {
-            guard let highlighting = item.view as? MenuItemHighlighting else { continue }
+            guard let highlighting = item.view as? MenuItemHostingView else { continue }
             highlighting.setHighlighted(item === highlightedItem && item.isEnabled)
         }
     }

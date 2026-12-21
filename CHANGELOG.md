@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Refresh public service status independently of dashboard requests. Sign-out clears local usage history and preserves public status.
+- Wait for incidents and active maintenance to clear before announcing recovery, and recognize both spellings of canceled jobs.
+- Update Sparkle to 2.11.0.
 - Discard usage, viewer, and login results from before sign-out or credential replacement so delayed requests cannot restore a stale account. Thanks @SebTardif. #27
 - Use an isolated web login and clear legacy Blacksmith cookies on sign-out without removing unrelated domains. Thanks @SebTardif. #24
 - Encode login redirects as a single query value and reject blank organization names before opening the window. Thanks @SebTardif. #28

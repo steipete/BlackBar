@@ -2,16 +2,6 @@ import AppKit
 import SwiftUI
 
 @MainActor
-protocol MenuItemMeasuring: AnyObject {
-    func measuredHeight(width: CGFloat) -> CGFloat
-}
-
-@MainActor
-protocol MenuItemHighlighting: AnyObject {
-    func setHighlighted(_ isHighlighted: Bool)
-}
-
-@MainActor
 final class MenuItemHighlightState: ObservableObject {
     @Published var isHighlighted = false
 }
@@ -46,7 +36,7 @@ enum MenuHighlightStyle {
 }
 
 @MainActor
-final class MenuItemHostingView: NSView, MenuItemMeasuring, MenuItemHighlighting {
+final class MenuItemHostingView: NSView {
     private enum Metrics {
         static let proposedHeight: CGFloat = 720
         static let maxHeight: CGFloat = 420
@@ -118,9 +108,7 @@ final class MenuItemHostingView: NSView, MenuItemMeasuring, MenuItemHighlighting
         self.hostingController.view.autoresizingMask = [.width, .height]
         self.hostingController.view.frame = self.bounds
         self.addSubview(self.hostingController.view)
-        if #available(macOS 13.0, *) {
-            self.hostingController.sizingOptions = [.minSize, .intrinsicContentSize]
-        }
+        self.hostingController.sizingOptions = [.minSize, .intrinsicContentSize]
     }
 
     private func safeMeasuredHeight(from height: CGFloat) -> CGFloat {

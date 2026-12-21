@@ -19,15 +19,17 @@ enum NotificationPlanner {
         current: DashboardSnapshot,
         preferences: NotificationPreferences
     ) -> [NotificationEvent] {
+        guard previous.refreshedAt != nil, current.refreshedAt != nil else { return [] }
         var events: [NotificationEvent] = []
         let previousPage = previous.status.pageStatus.uppercased()
         let currentPage = current.status.pageStatus.uppercased()
-        let hasStatusTransitionContext = previousPage != "UNKNOWN" && currentPage != "UNKNOWN" && previous.refreshedAt != nil && current.refreshedAt != nil
+        let hasStatusTransitionContext = previousPage != "UNKNOWN" && currentPage != "UNKNOWN"
 
-        if preferences.statusChanges && hasStatusTransitionContext && previousPage != currentPage {
+        let recovered = !previous.status.isOperational && current.status.isOperational
+        if preferences.statusChanges && hasStatusTransitionContext && (previousPage != currentPage || recovered) {
             let title: String
             let body: String
-            if currentPage == "UP" {
+            if current.status.isOperational {
                 title = "Blacksmith operational"
                 body = "Status is back to UP after \(previous.status.label)."
             } else {
@@ -54,17 +56,9 @@ enum NotificationPlanner {
             }
         }
 
-        if preferences.jobFinished && previous.refreshedAt != nil && current.refreshedAt != nil {
-            var observed: [Int64: WorkflowRunUsage] = [:]
-            for run in current.usage.recentJobs + current.usage.runs {
-                if let existing = observed[run.id], hasFinished(existing.status) {
-                    continue
-                }
-                observed[run.id] = run
-            }
-            var emittedRunIDs = Set<Int64>()
-            for run in previous.usage.runs where emittedRunIDs.insert(run.id).inserted {
-                guard let seen = observed[run.id], hasFinished(seen.status), !hasFinished(run.status) else { continue }
+        if preferences.jobFinished {
+            var finishedIDs = current.usage.finishedJobIDs.subtracting(previous.usage.finishedJobIDs)
+            for run in previous.usage.runs where !run.hasFinished && finishedIDs.remove(run.id) != nil {
                 events.append(NotificationEvent(
                     id: "blackbar.job.\(run.id)",
                     title: "Job finished",
@@ -75,10 +69,5 @@ enum NotificationPlanner {
         }
 
         return events
-    }
-
-    private static func hasFinished(_ status: String) -> Bool {
-        let normalized = status.lowercased().replacingOccurrences(of: "-", with: "_")
-        return ["completed", "success", "failure", "cancelled", "timed_out", "action_required", "neutral", "skipped", "stale", "startup_failure"].contains(normalized)
     }
 }

@@ -8,16 +8,16 @@ enum BlacksmithStatusClient {
         let summary = try JSONDecoder().decode(StatusSummaryResponse.self, from: data)
         return BlacksmithStatus(
             pageStatus: summary.page.status,
-            incidents: summary.activeIncidents.map { StatusEvent(id: $0.id, name: $0.name, status: $0.status) },
-            maintenances: summary.activeMaintenances.map { StatusEvent(id: $0.id, name: $0.name, status: $0.status) }
+            incidents: summary.activeIncidents,
+            maintenances: summary.activeMaintenances
         )
     }
 }
 
 private struct StatusSummaryResponse: Decodable {
     var page: StatusPage
-    var activeIncidents: [StatusEventResponse]
-    var activeMaintenances: [StatusEventResponse]
+    var activeIncidents: [StatusEvent]
+    var activeMaintenances: [StatusEvent]
 
     enum CodingKeys: String, CodingKey {
         case page
@@ -30,21 +30,15 @@ private struct StatusSummaryResponse: Decodable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         page = try container.decode(StatusPage.self, forKey: .page)
-        activeIncidents = try container.decodeIfPresent([StatusEventResponse].self, forKey: .activeIncidents)
-            ?? container.decodeIfPresent([StatusEventResponse].self, forKey: .active_incidents)
+        activeIncidents = try container.decodeIfPresent([StatusEvent].self, forKey: .activeIncidents)
+            ?? container.decodeIfPresent([StatusEvent].self, forKey: .active_incidents)
             ?? []
-        activeMaintenances = try container.decodeIfPresent([StatusEventResponse].self, forKey: .activeMaintenances)
-            ?? container.decodeIfPresent([StatusEventResponse].self, forKey: .active_maintenances)
+        activeMaintenances = try container.decodeIfPresent([StatusEvent].self, forKey: .activeMaintenances)
+            ?? container.decodeIfPresent([StatusEvent].self, forKey: .active_maintenances)
             ?? []
     }
 }
 
 private struct StatusPage: Decodable {
-    var status: String
-}
-
-private struct StatusEventResponse: Decodable {
-    var id: String
-    var name: String
     var status: String
 }
