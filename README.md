@@ -1,4 +1,4 @@
-# BlackBar ⚒️ — The forge at a glance
+# BlackBar
 
 [![CI](https://img.shields.io/github/actions/workflow/status/steipete/BlackBar/ci.yml?branch=main&style=flat-square&label=ci)](https://github.com/steipete/BlackBar/actions/workflows/ci.yml)
 [![GitHub release](https://img.shields.io/github/v/release/steipete/BlackBar?style=flat-square)](https://github.com/steipete/BlackBar/releases/latest)
@@ -38,18 +38,18 @@ open -a BlackBar
 
 Then click its menu bar item, choose **Login with GitHub**, and finish the Blacksmith sign-in in the WebKit window. The app has no Dock icon.
 
-The Blacksmith session cookie is stored in macOS Keychain and cached in memory while the app is running. **Sign Out** removes it and clears the saved Blacksmith web session. Each login uses an isolated, temporary browser session; late refresh responses cannot reconnect a signed-out account or overwrite a new login.
+BlackBar stores the session cookie in macOS Keychain and caches it in memory. **Sign Out** clears the cookie, web session and local usage history while keeping the public service status. Each login uses an isolated browser session. Late responses cannot reconnect a signed-out account or overwrite a new login.
 
 ## What it shows
 
-- Blacksmith service health from the [public status feed](https://status.blacksmith.sh/).
+- Blacksmith service health from the [public status feed](https://status.blacksmith.sh/), even while signed out or when the dashboard is unavailable.
 - Current and historical vCPU use, job counts, and queued work.
 - Active job details and `amd64`, `arm64`, and `macos` usage.
 - Optional notifications for status changes, incidents, and completed jobs.
 - Job completion notifications require an observed finished status; missing jobs and failed refreshes keep the last known state.
-- PNG export for the usage and workflow graphs from their context menus.
+- Right-click either graph to copy a PNG. Shift-right-click to save it to Downloads.
 
-Use **Settings…** to select a GitHub organization, filter to one repository, change the refresh interval, enable notifications, or launch BlackBar at login. Fresh settings use the `openclaw` organization, include every visible repository, refresh every 60 seconds, and leave notifications off.
+Use **Settings…** to select a GitHub organization, filter the job list to one repository, change the refresh interval, enable notifications, or launch BlackBar at login. Fresh settings use the `openclaw` organization, include every visible repository, refresh every 60 seconds, and leave notifications off.
 
 ## Data and privacy
 

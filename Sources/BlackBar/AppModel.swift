@@ -23,19 +23,19 @@ final class AppModel: ObservableObject {
     @Published var notifyStatusChanges: Bool {
         didSet {
             defaults.set(notifyStatusChanges, forKey: DefaultsKey.notifyStatusChanges)
-            if notifyStatusChanges { Task { await Notifications.shared.requestAuthorizationIfNeeded() } }
+            requestNotificationsIfEnabled(notifyStatusChanges)
         }
     }
     @Published var notifyJobFinished: Bool {
         didSet {
             defaults.set(notifyJobFinished, forKey: DefaultsKey.notifyJobFinished)
-            if notifyJobFinished { Task { await Notifications.shared.requestAuthorizationIfNeeded() } }
+            requestNotificationsIfEnabled(notifyJobFinished)
         }
     }
     @Published var notifyIncidents: Bool {
         didSet {
             defaults.set(notifyIncidents, forKey: DefaultsKey.notifyIncidents)
-            if notifyIncidents { Task { await Notifications.shared.requestAuthorizationIfNeeded() } }
+            requestNotificationsIfEnabled(notifyIncidents)
         }
     }
     @Published var launchAtLoginEnabled: Bool {
@@ -94,40 +94,39 @@ final class AppModel: ObservableObject {
             if generation == sessionGeneration { isRefreshing = false }
         }
 
+        async let publicStatus: Void = refreshStatus(generation: generation)
         do {
-            let cookieHeader = try currentCookieHeader()
-            let client = BlacksmithDashboardClient(cookieHeader: cookieHeader, session: session)
-            async let blacksmithStatus = BlacksmithStatusClient.fetch(session: session)
-            async let usage = client.fetchUsage(owner: owner, repoFilter: repoFilter)
-            let newUsage = try await usage
-            let newStatus: BlacksmithStatus
-            let statusError: String?
-            do {
-                newStatus = try await blacksmithStatus
-                statusError = nil
-            } catch {
-                newStatus = snapshot.status
-                statusError = "Status unavailable: \(Self.errorMessage(error))"
-            }
-
+            let client = try BlacksmithDashboardClient(cookieHeader: currentCookieHeader(), session: session)
+            let usage = try await client.fetchUsage(owner: owner, repoFilter: repoFilter)
             guard generation == sessionGeneration else { return }
-            let newSnapshot = DashboardSnapshot(
-                status: newStatus,
-                usage: newUsage,
-                refreshedAt: Date(),
-                error: statusError
-            )
-            apply(newSnapshot)
+            recordHistory(usage)
+            var updated = snapshot
+            updated.usage = usage
+            updated.dashboardError = nil
+            updated.refreshedAt = Date()
+            apply(updated)
             await refreshViewer(client: client, generation: generation)
         } catch {
             guard generation == sessionGeneration else { return }
-            let failed = DashboardSnapshot(
-                status: snapshot.status,
-                usage: snapshot.usage,
-                refreshedAt: Date(),
-                error: Self.errorMessage(error)
-            )
-            apply(failed)
+            apply(snapshot.with(error: Self.errorMessage(error)))
+        }
+        await publicStatus
+    }
+
+    private func refreshStatus(generation: Int) async {
+        do {
+            let status = try await BlacksmithStatusClient.fetch(session: session)
+            guard generation == sessionGeneration else { return }
+            var updated = snapshot
+            updated.status = status
+            updated.statusError = nil
+            updated.refreshedAt = Date()
+            apply(updated)
+        } catch {
+            guard generation == sessionGeneration else { return }
+            var updated = snapshot
+            updated.statusError = "Status unavailable: \(Self.errorMessage(error))"
+            apply(updated)
         }
     }
 
@@ -173,7 +172,11 @@ final class AppModel: ObservableObject {
         cachedCookieHeader = nil
         try? keychain.delete(account: "blacksmith-cookie")
         authState = .disconnected
-        apply(.empty.with(error: "Blacksmith disconnected"))
+        history = []
+        defaults.removeObject(forKey: DefaultsKey.history)
+        var disconnected = snapshot.with(error: "Blacksmith disconnected")
+        disconnected.usage = DashboardSnapshot.empty.usage
+        apply(disconnected)
         Task { await BlacksmithCookies.remove(from: websiteDataStore) }
     }
 
@@ -225,17 +228,18 @@ final class AppModel: ObservableObject {
     private func apply(_ newSnapshot: DashboardSnapshot) {
         let previousSnapshot = snapshot
         snapshot = newSnapshot
-        if newSnapshot.usage.historyVCPU.isEmpty {
-            history.append(max(0, newSnapshot.usage.activeVCPU))
-        } else {
-            history = Array(newSnapshot.usage.historyVCPU.suffix(48))
-        }
-        if history.count > 48 {
-            history.removeFirst(history.count - 48)
-        }
-        defaults.set(history, forKey: DefaultsKey.history)
         emitNotifications(previous: previousSnapshot, current: newSnapshot)
         onSnapshotChange?()
+    }
+
+    private func recordHistory(_ usage: BlacksmithUsage) {
+        if usage.historySamples.isEmpty {
+            history.append(max(0, usage.activeVCPU))
+            history = Array(history.suffix(48))
+        } else {
+            history = usage.historySamples.suffix(48).map(\.total.vcpus)
+        }
+        defaults.set(history, forKey: DefaultsKey.history)
     }
 
     private func emitNotifications(previous: DashboardSnapshot, current: DashboardSnapshot) {
@@ -247,6 +251,10 @@ final class AppModel: ObservableObject {
         for event in NotificationPlanner.events(previous: previous, current: current, preferences: preferences) {
             Task { await Notifications.shared.post(event) }
         }
+    }
+
+    private func requestNotificationsIfEnabled(_ enabled: Bool) {
+        if enabled { Task { await Notifications.shared.requestAuthorizationIfNeeded() } }
     }
 
     private func updateLaunchAtLogin(enabled: Bool) {

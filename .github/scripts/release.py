@@ -54,10 +54,6 @@ def metadata():
     version = values.get('MARKETING_VERSION', '')
     assert re.fullmatch(r'\d+\.\d+\.\d+', version), 'Expected X.Y.Z in version.env'
     assert re.fullmatch(r'[1-9]\d*', values.get('BUILD_NUMBER', '')), 'Invalid BUILD_NUMBER'
-    if CONFIG['app'] == 'Nameplate':
-        for path in ['linux/nameplate/Cargo.toml', 'linux/nameplate-core/Cargo.toml']:
-            assert re.search(r'^version\s*=\s*"' + re.escape(version) + '"$', (ROOT / path).read_text(), re.M), f'{path}: version mismatch'
-        assert f'<Version>{version}</Version>' in (ROOT / 'windows/Directory.Build.props').read_text(), 'Windows version mismatch'
     return version, values['BUILD_NUMBER']
 
 

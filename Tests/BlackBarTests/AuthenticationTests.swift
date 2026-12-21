@@ -8,56 +8,39 @@ import WebKit
 struct AuthenticationTests {
     @Test(arguments: ["core-usage/current", "/api/user"], [200, 503])
     func delayedResponsesDoNotReconnectAfterSignOut(pausedPath: String, responseStatus: Int) async throws {
-        let suite = "BlackBarTests.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let store = TestCookieStorage()
         let gate = ResponseGate(path: pausedPath, responseStatus: responseStatus)
-        AuthenticationProtocol.gate = gate
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [AuthenticationProtocol.self]
-        let session = URLSession(configuration: configuration)
-        defer { session.invalidateAndCancel() }
-        let model = AppModel(defaults: defaults, keychain: store, session: session,
-                             websiteDataStore: .nonPersistent(), startServices: false)
-        let refresh = Task { await model.refresh() }
-        for _ in 0..<100 where !gate.hasPaused {
-            try await Task.sleep(for: .milliseconds(20))
+        try await withModel(gate: gate) { model in
+            let refresh = Task { await model.refresh() }
+            for _ in 0..<100 where !gate.hasPaused {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            #expect(gate.hasPaused)
+            model.signOut()
+            gate.release()
+            await refresh.value
+            #expect(model.authState == .disconnected)
+            #expect(model.snapshot.usage.activeJobs == 0)
+            #expect(model.snapshot.error == "Blacksmith disconnected")
+            #expect(!model.isRefreshing)
         }
-        #expect(gate.hasPaused)
-        model.signOut()
-        gate.release()
-        await refresh.value
-        #expect(model.authState == .disconnected)
-        #expect(model.snapshot.usage.activeJobs == 0)
-        #expect(model.snapshot.error == "Blacksmith disconnected")
-        #expect(!model.isRefreshing)
     }
 
     @Test(arguments: ["core-usage/current", "/api/user"])
     func replacementCredentialsInvalidateOldRefresh(pausedPath: String) async throws {
-        let suite = "BlackBarTests.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
         let gate = ResponseGate(path: pausedPath, cookieFilter: "session=synthetic")
-        AuthenticationProtocol.gate = gate
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [AuthenticationProtocol.self]
-        let session = URLSession(configuration: configuration)
-        defer { session.invalidateAndCancel() }
-        let model = AppModel(defaults: defaults, keychain: TestCookieStorage(), session: session,
-                             websiteDataStore: .nonPersistent(), startServices: false)
-        let oldRefresh = Task { await model.refresh() }
-        for _ in 0..<100 where !gate.hasPaused { try await Task.sleep(for: .milliseconds(20)) }
-        #expect(gate.hasPaused)
-        try model.establishSession(cookieHeader: "session=replacement")
-        await model.refresh()
-        #expect(model.authState == .connected(login: "Replacement User"))
-        #expect(model.snapshot.usage.activeJobs == 9)
-        gate.release()
-        await oldRefresh.value
-        #expect(model.authState == .connected(login: "Replacement User"))
-        #expect(model.snapshot.usage.activeJobs == 9)
+        try await withModel(gate: gate) { model in
+            let oldRefresh = Task { await model.refresh() }
+            for _ in 0..<100 where !gate.hasPaused { try await Task.sleep(for: .milliseconds(20)) }
+            #expect(gate.hasPaused)
+            try model.establishSession(cookieHeader: "session=replacement")
+            await model.refresh()
+            #expect(model.authState == .connected(login: "Replacement User"))
+            #expect(model.snapshot.usage.activeJobs == 9)
+            gate.release()
+            await oldRefresh.value
+            #expect(model.authState == .connected(login: "Replacement User"))
+            #expect(model.snapshot.usage.activeJobs == 9)
+        }
     }
 
     @Test
@@ -71,22 +54,94 @@ struct AuthenticationTests {
         #expect(controller.window?.isVisible == false)
     }
 
+    @Test(arguments: [false, true])
+    func publicStatusSurvivesMissingLoginOrFailedUsage(signedIn: Bool) async throws {
+        let store = TestCookieStorage()
+        if !signedIn { store.value = nil }
+        let gate = ResponseGate(path: "core-usage/current", responseStatus: 503)
+        gate.release()
+        try await withModel(gate: gate, store: store) { model in
+            await model.refresh()
+            #expect(model.snapshot.status.pageStatus == "UP")
+            #expect(model.snapshot.isOperational)
+            #expect(model.snapshot.error?.contains(signedIn ? "503" : "Login") == true)
+            #expect(model.history.isEmpty)
+            #expect(gate.requestedDashboard == signedIn)
+        }
+    }
+
+    @Test
+    func publicStatusArrivesWhileUsageIsPending() async throws {
+        let gate = ResponseGate(path: "core-usage/current")
+        try await withModel(gate: gate) { model in
+            let refresh = Task { await model.refresh() }
+            for _ in 0..<100 where !gate.hasPaused || model.snapshot.status.pageStatus != "UP" {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            #expect(gate.hasPaused)
+            #expect(model.snapshot.status.pageStatus == "UP")
+            #expect(model.snapshot.usage.activeJobs == 0)
+            #expect(model.isRefreshing)
+            gate.release()
+            await refresh.value
+            #expect(model.snapshot.usage.activeJobs == 4)
+            #expect(model.snapshot.status.pageStatus == "UP")
+        }
+    }
+
+    @Test
+    func unavailablePublicFeedDoesNotReportHealthy() async throws {
+        let gate = ResponseGate(path: "summary.json", responseStatus: 503)
+        gate.release()
+        try await withModel(gate: gate) { model in
+            await model.refresh()
+            #expect(!model.snapshot.isOperational)
+            #expect(model.snapshot.error?.contains("Status unavailable") == true)
+            #expect(model.snapshot.usage.activeJobs == 4)
+        }
+    }
+
+    @Test
+    func signOutKeepsPublicStatusAndClearsUsage() async throws {
+        try await withModel(gate: ResponseGate(path: "never-paused")) { model in
+            await model.refresh()
+            let refreshedAt = model.snapshot.refreshedAt
+            #expect(model.history == [4])
+            model.signOut()
+            #expect(model.snapshot.isOperational)
+            #expect(model.snapshot.refreshedAt == refreshedAt)
+            #expect(model.snapshot.usage.activeJobs == 0)
+            #expect(model.history.isEmpty)
+        }
+    }
+
     @Test
     func currentSessionCanStillRefresh() async throws {
+        try await withModel(gate: ResponseGate(path: "never-paused")) { model in
+            await model.refresh()
+            #expect(model.authState == .connected(login: "Synthetic User"))
+            #expect(model.snapshot.usage.activeJobs == 4)
+            #expect(model.snapshot.error == nil)
+        }
+    }
+
+    private func withModel(
+        gate: ResponseGate,
+        store: TestCookieStorage = TestCookieStorage(),
+        run: (AppModel) async throws -> Void
+    ) async throws {
         let suite = "BlackBarTests.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        AuthenticationProtocol.gate = ResponseGate(path: "never-paused")
+        AuthenticationProtocol.gate = gate
+        defer { gate.release() }
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [AuthenticationProtocol.self]
         let session = URLSession(configuration: configuration)
         defer { session.invalidateAndCancel() }
-        let model = AppModel(defaults: defaults, keychain: TestCookieStorage(), session: session,
+        let model = AppModel(defaults: defaults, keychain: store, session: session,
                              websiteDataStore: .nonPersistent(), startServices: false)
-        await model.refresh()
-        #expect(model.authState == .connected(login: "Synthetic User"))
-        #expect(model.snapshot.usage.activeJobs == 4)
-        #expect(model.snapshot.error == nil)
+        try await run(model)
     }
 
     @Test
@@ -110,6 +165,8 @@ private final class ResponseGate: @unchecked Sendable {
     private let path: String
     private let responseStatus: Int
     private let cookieFilter: String?
+    private var sawDashboard = false
+    var requestedDashboard: Bool { lock.withLock { sawDashboard } }
     private var paused = false
     private var released = false
     private var waiter: CheckedContinuation<Void, Never>?
@@ -121,6 +178,9 @@ private final class ResponseGate: @unchecked Sendable {
     func status(for requestedPath: String) -> Int { requestedPath.hasSuffix(path) ? responseStatus : 200 }
     var hasPaused: Bool { lock.withLock { paused } }
     func pauseIfNeeded(_ request: URLRequest) async {
+        if request.url?.host == "dashboardbackend.blacksmith.sh" {
+            lock.withLock { sawDashboard = true }
+        }
         guard request.url?.path.hasSuffix(path) == true,
               cookieFilter == nil || request.value(forHTTPHeaderField: "Cookie") == cookieFilter else { return }
         await withCheckedContinuation { continuation in

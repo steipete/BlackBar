@@ -117,12 +117,7 @@ a:hover{text-decoration-thickness:2.5px}
   /* subtle pixel feel */
   text-rendering:geometricPrecision;
 }
-/* the L is rendered as a literal black "menu bar" knockout when wide */
-.bigword .bar{display:inline-block;position:relative}
-.bigword .bar::after{
-  content:"";position:absolute;left:.06em;right:.06em;top:.10em;height:.18em;background:var(--ink);
-  display:none;
-}
+.bigword .bar{display:inline-block}
 .subhero{
   display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:48px;
   margin-top:42px;align-items:end;
@@ -272,13 +267,6 @@ footer .legal{max-width:64ch}
 footer .legal strong{color:var(--lime)}
 footer .links{display:flex;gap:18px;flex-wrap:wrap;font:600 .76rem/1 "JetBrains Mono",ui-monospace,monospace;letter-spacing:.06em;text-transform:uppercase}
 
-/* utility */
-.kbd{
-  display:inline-block;border:1.5px solid var(--ink);border-bottom-width:3px;border-radius:5px;
-  padding:1px 7px;font:600 .8rem/1.4 "JetBrains Mono",ui-monospace,monospace;background:rgba(255,255,255,.4);
-}
-
-/* glitchy reveal on big word */
 @media (prefers-reduced-motion: no-preference){
   .bigword{animation:slide-in .6s cubic-bezier(.2,.8,.2,1) both}
 }
@@ -317,7 +305,7 @@ footer .links{display:flex;gap:18px;flex-wrap:wrap;font:600 .76rem/1 "JetBrains 
 <header class="hero">
   <div class="brand-mark-row">
     <span class="pill">macOS · Apple Silicon · Intel</span>
-    <span class="pill">v0.2 · Free · MIT</span>
+    <span class="pill">Free · MIT</span>
   </div>
 
   <h1 class="bigword">BLACK<span class="bar">BAR</span></h1>
@@ -357,12 +345,12 @@ footer .links{display:flex;gap:18px;flex-wrap:wrap;font:600 .76rem/1 "JetBrains 
     <div class="feat">
       <span class="num">01</span>
       <h3><mark>Live status</mark> from <code>status.blacksmith.sh</code></h3>
-      <p>Public summary feed, polled every 60 seconds. Green when the forge is hot, orange when a region's wobbling.</p>
+      <p>Public status refreshes every 60 seconds by default, even before you sign in.</p>
     </div>
     <div class="feat">
       <span class="num">02</span>
       <h3><mark>vCPU counter</mark> for your active runs</h3>
-      <p>Reads runner labels like <code>blacksmith-4vcpu-ubuntu-2404</code> and totals the active vCPU — so you can spot a queue meltdown before your bill does.</p>
+      <p>See current vCPU usage across your organization, with a breakdown by platform.</p>
     </div>
     <div class="feat">
       <span class="num">03</span>
@@ -375,7 +363,7 @@ footer .links{display:flex;gap:18px;flex-wrap:wrap;font:600 .76rem/1 "JetBrains 
 <!-- Dark slab: how it works -->
 <section class="section slab" id="how">
   <h2>HOW IT WORKS</h2>
-  <p class="lead">No proxies. No scrapers. Two endpoints and a Keychain entry.</p>
+  <p class="lead">BlackBar reads the public status feed and your dashboard directly.</p>
 
   <div class="grid">
     <div class="card">
@@ -388,7 +376,7 @@ footer .links{display:flex;gap:18px;flex-wrap:wrap;font:600 .76rem/1 "JetBrains 
     </div>
     <div class="card">
       <h4>03 · Local only</h4>
-      <p>BlackBar talks to Blacksmith. Nothing else. <code>0</code> third-party SDKs. <code>0</code> telemetry. <code>0</code> background sync to anyone but you.</p>
+      <p>Your settings and usage history stay on your Mac. Sparkle checks GitHub for app updates.</p>
     </div>
   </div>
 </section>
@@ -396,7 +384,7 @@ footer .links{display:flex;gap:18px;flex-wrap:wrap;font:600 .76rem/1 "JetBrains 
 <!-- Install -->
 <section class="section" id="install">
   <h2>INSTALL.</h2>
-  <p class="lead">Two ways. Pick one.</p>
+  <p class="lead">Install with Homebrew, download the signed app or build from source.</p>
 
   <h3 style="font:700 .82rem/1 'JetBrains Mono',ui-monospace,monospace;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:24px 0 10px">01 · Homebrew</h3>
   <div class="install" id="install-brew">
@@ -428,7 +416,7 @@ footer .links{display:flex;gap:18px;flex-wrap:wrap;font:600 .76rem/1 "JetBrains 
     </div>
     <div>
       <h3>Does it ship my data anywhere?</h3>
-      <p>No. BlackBar only talks to <code>status.blacksmith.sh</code> and <code>app.blacksmith.sh</code>. No analytics, no crash reporters, no servers in between.</p>
+      <p>BlackBar contacts Blacksmith for status and usage, GitHub for sign-in and updates. It includes no analytics or crash reporting.</p>
     </div>
     <div>
       <h3>How does login work?</h3>
@@ -436,7 +424,7 @@ footer .links{display:flex;gap:18px;flex-wrap:wrap;font:600 .76rem/1 "JetBrains 
     </div>
     <div>
       <h3>What if Blacksmith changes their API?</h3>
-      <p>Open an issue on GitHub. BlackBar is small enough that fixes ship the same week. The status feed is public and the dashboard endpoints are stable enough to be useful.</p>
+      <p>Report the error on GitHub with your BlackBar version. Leave out cookies and private job details.</p>
     </div>
     <div>
       <h3>Will this work without a Blacksmith account?</h3>

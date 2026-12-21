@@ -1,50 +1,6 @@
 import Foundation
 import Security
-
-@MainActor
-final class UpdateStatus {
-    static let disabled = UpdateStatus()
-    var isUpdateReady: Bool
-
-    init(isUpdateReady: Bool = false) {
-        self.isUpdateReady = isUpdateReady
-    }
-}
-
-@MainActor
-protocol UpdaterProviding: AnyObject {
-    var automaticallyChecksForUpdates: Bool { get set }
-    var automaticallyDownloadsUpdates: Bool { get set }
-    var isAvailable: Bool { get }
-    func checkForUpdates(_ sender: Any?)
-}
-
-final class DisabledUpdaterController: UpdaterProviding {
-    var automaticallyChecksForUpdates = false
-    var automaticallyDownloadsUpdates = false
-    let isAvailable = false
-    func checkForUpdates(_ sender: Any?) {}
-}
-
-#if canImport(Sparkle)
-    import Sparkle
-
-    extension SPUStandardUpdaterController: UpdaterProviding {
-        var automaticallyChecksForUpdates: Bool {
-            get { self.updater.automaticallyChecksForUpdates }
-            set { self.updater.automaticallyChecksForUpdates = newValue }
-        }
-
-        var automaticallyDownloadsUpdates: Bool {
-            get { self.updater.automaticallyDownloadsUpdates }
-            set { self.updater.automaticallyDownloadsUpdates = newValue }
-        }
-
-        var isAvailable: Bool {
-            true
-        }
-    }
-#endif
+import Sparkle
 
 @MainActor
 final class SparkleController: NSObject {
@@ -62,61 +18,34 @@ final class SparkleController: NSObject {
         }
     }
 
-    private let defaultsKey = "autoUpdateEnabled"
-    private var updater: UpdaterProviding
+    static let defaultsKey = "autoUpdateEnabled"
+    private var controller: SPUStandardUpdaterController?
     private var immediateInstallHandler: ImmediateInstallHandler?
-    let updateStatus: UpdateStatus
 
     override private init() {
-        #if canImport(Sparkle)
-            let bundleURL = Bundle.main.bundleURL
-            let isBundledApp = bundleURL.pathExtension == "app"
-            let isSigned = Self.isDeveloperIDSigned(bundleURL: bundleURL)
-            let canUseSparkle = isBundledApp && isSigned
-        #else
-            let canUseSparkle = false
-        #endif
-
-        self.updateStatus = canUseSparkle ? UpdateStatus() : .disabled
-        self.updater = DisabledUpdaterController()
         super.init()
-
-        #if canImport(Sparkle)
-            guard canUseSparkle else { return }
-
-            let saved = (UserDefaults.standard.object(forKey: self.defaultsKey) as? Bool) ?? true
-            let controller = SPUStandardUpdaterController(
-                startingUpdater: false,
-                updaterDelegate: self,
-                userDriverDelegate: nil
-            )
-            controller.automaticallyChecksForUpdates = saved
-            controller.automaticallyDownloadsUpdates = saved
-            controller.startUpdater()
-            self.updater = controller
-        #endif
+        let bundleURL = Bundle.main.bundleURL
+        guard bundleURL.pathExtension == "app", Self.isDeveloperIDSigned(bundleURL: bundleURL) else { return }
+        let controller = SPUStandardUpdaterController(
+            startingUpdater: false,
+            updaterDelegate: self,
+            userDriverDelegate: nil
+        )
+        self.controller = controller
+        self.setAutomaticUpdates(UserDefaults.standard.object(forKey: Self.defaultsKey) as? Bool ?? true)
+        controller.startUpdater()
     }
 
-    var canCheckForUpdates: Bool {
-        self.updater.isAvailable
-    }
+    var canCheckForUpdates: Bool { self.controller != nil }
+    var isUpdateReady: Bool { self.immediateInstallHandler != nil }
 
-    var automaticallyChecksForUpdates: Bool {
-        get { self.updater.automaticallyChecksForUpdates }
-        set {
-            self.updater.automaticallyChecksForUpdates = newValue
-            UserDefaults.standard.set(newValue, forKey: self.defaultsKey)
-        }
-    }
-
-    var automaticallyDownloadsUpdates: Bool {
-        get { self.updater.automaticallyDownloadsUpdates }
-        set { self.updater.automaticallyDownloadsUpdates = newValue }
+    func setAutomaticUpdates(_ enabled: Bool) {
+        self.controller?.updater.automaticallyChecksForUpdates = enabled
+        self.controller?.updater.automaticallyDownloadsUpdates = enabled
     }
 
     func checkForUpdates() {
-        guard self.canCheckForUpdates else { return }
-        self.updater.checkForUpdates(nil)
+        self.controller?.checkForUpdates(nil)
     }
 
     func installUpdate() {
@@ -145,67 +74,39 @@ final class SparkleController: NSObject {
     }
 }
 
-#if canImport(Sparkle)
-    import Sparkle
-
-    extension SparkleController: SPUUpdaterDelegate {
-        nonisolated func updater(_ updater: SPUUpdater, didDownloadUpdate item: SUAppcastItem) {
-            _ = updater
-            _ = item
-        }
-
-        nonisolated func updater(_ updater: SPUUpdater, failedToDownloadUpdate item: SUAppcastItem, error: Error) {
-            Task { @MainActor in
-                self.immediateInstallHandler = nil
-                self.updateStatus.isUpdateReady = false
-            }
-        }
-
-        nonisolated func userDidCancelDownload(_ updater: SPUUpdater) {
-            Task { @MainActor in
-                self.immediateInstallHandler = nil
-                self.updateStatus.isUpdateReady = false
-            }
-        }
-
-        nonisolated func updater(
-            _ updater: SPUUpdater,
-            willInstallUpdateOnQuit item: SUAppcastItem,
-            immediateInstallationBlock immediateInstallHandler: @escaping () -> Void
-        ) -> Bool {
-            let installHandler = ImmediateInstallHandler(immediateInstallHandler)
-            Task { @MainActor in
-                self.immediateInstallHandler = installHandler
-                self.updateStatus.isUpdateReady = true
-            }
-            return true
-        }
-
-        nonisolated func updater(_ updater: SPUUpdater, didAbortWithError error: Error) {
-            Task { @MainActor in
-                self.immediateInstallHandler = nil
-                self.updateStatus.isUpdateReady = false
-            }
-        }
-
-        nonisolated func updater(
-            _ updater: SPUUpdater,
-            userDidMake choice: SPUUserUpdateChoice,
-            forUpdate item: SUAppcastItem,
-            state: SPUUserUpdateState
-        ) {
-            Task { @MainActor in
-                switch choice {
-                case .install, .skip:
-                    self.immediateInstallHandler = nil
-                    self.updateStatus.isUpdateReady = false
-                case .dismiss:
-                    self.updateStatus.isUpdateReady = self.immediateInstallHandler != nil
-                @unknown default:
-                    self.immediateInstallHandler = nil
-                    self.updateStatus.isUpdateReady = false
-                }
-            }
-        }
+extension SparkleController: SPUUpdaterDelegate {
+    private nonisolated func clearPendingInstall() {
+        Task { @MainActor in self.immediateInstallHandler = nil }
     }
-#endif
+
+    nonisolated func updater(_ updater: SPUUpdater, failedToDownloadUpdate item: SUAppcastItem, error: Error) {
+        self.clearPendingInstall()
+    }
+
+    nonisolated func userDidCancelDownload(_ updater: SPUUpdater) {
+        self.clearPendingInstall()
+    }
+
+    nonisolated func updater(
+        _ updater: SPUUpdater,
+        willInstallUpdateOnQuit item: SUAppcastItem,
+        immediateInstallationBlock immediateInstallHandler: @escaping () -> Void
+    ) -> Bool {
+        let handler = ImmediateInstallHandler(immediateInstallHandler)
+        Task { @MainActor in self.immediateInstallHandler = handler }
+        return true
+    }
+
+    nonisolated func updater(_ updater: SPUUpdater, didAbortWithError error: Error) {
+        self.clearPendingInstall()
+    }
+
+    nonisolated func updater(
+        _ updater: SPUUpdater,
+        userDidMake choice: SPUUserUpdateChoice,
+        forUpdate item: SUAppcastItem,
+        state: SPUUserUpdateState
+    ) {
+        if choice != .dismiss { self.clearPendingInstall() }
+    }
+}

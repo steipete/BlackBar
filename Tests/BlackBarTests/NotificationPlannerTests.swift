@@ -44,6 +44,22 @@ struct NotificationPlannerTests {
         ])
     }
 
+    @Test
+    func pageUpWithIncidentDoesNotAnnounceRecovery() throws {
+        let incident = StatusEvent(id: "i", name: "Queue delay", status: "investigating")
+        let previous = snapshot(status: status("DOWN"), refreshedAt: Date())
+        let current = snapshot(status: status("UP", incidents: [incident]), refreshedAt: Date())
+        let events = NotificationPlanner.events(previous: previous, current: current, preferences: allEnabled)
+        let change = try #require(events.first)
+        #expect(change.title == "Blacksmith status: Queue delay")
+        #expect(!change.body.contains("back to UP"))
+
+        let healthy = snapshot(status: status("UP"), refreshedAt: Date())
+        let recovery = NotificationPlanner.events(previous: current, current: healthy, preferences: allEnabled)
+        #expect(recovery.map(\.title) == ["Blacksmith operational"])
+        #expect(NotificationPlanner.events(previous: healthy, current: healthy, preferences: allEnabled).isEmpty)
+    }
+
     @Test("new incidents notify once by incident id")
     func newIncidentsNotify() {
         let existing = StatusEvent(id: "old", name: "Existing incident", status: "investigating")
@@ -82,10 +98,10 @@ struct NotificationPlannerTests {
         #expect(events.isEmpty)
     }
 
-    @Test("a run that leaves in_progress notifies as finished")
-    func finishedRunNotifies() {
+    @Test(arguments: ["completed", "cancelled", "canceled"])
+    func finishedRunNotifies(result: String) {
         let active = workflowRun(id: 42, repository: "steipete/BlackBar", title: "CI", status: "in_progress")
-        let finished = workflowRun(id: 42, repository: "steipete/BlackBar", title: "CI", status: "completed")
+        let finished = workflowRun(id: 42, repository: "steipete/BlackBar", title: "CI", status: result)
         let previous = snapshot(usage: usage(runs: [active]), refreshedAt: Date(timeIntervalSince1970: 1))
         let current = snapshot(usage: usage(runs: [], recentJobs: [finished]), refreshedAt: Date(timeIntervalSince1970: 2))
 
@@ -103,6 +119,20 @@ struct NotificationPlannerTests {
                 url: URL(string: "https://github.com/steipete/BlackBar/actions/runs/42")
             )
         ])
+    }
+
+    @Test
+    func duplicateEntriesNotifyOnce() {
+        let active = workflowRun(id: 1, repository: "example/test", title: "Test")
+        let done = workflowRun(id: 1, repository: "example/test", title: "Test", status: "completed")
+        let previous = snapshot(usage: usage(runs: [active, active]), refreshedAt: Date())
+        let current = snapshot(usage: usage(runs: [active], recentJobs: [done]), refreshedAt: Date())
+        let events = NotificationPlanner.events(previous: previous, current: current, preferences: allEnabled)
+        #expect(events.map(\.id) == ["blackbar.job.1"])
+        var statusOnly = current
+        statusOnly.status = status("DOWN")
+        let updates = NotificationPlanner.events(previous: current, current: statusOnly, preferences: allEnabled)
+        #expect(updates.map(\.id) == ["blackbar.status.UP.DOWN"])
     }
 
     @Test("an in-progress run that falls off the active list is not finished")
@@ -162,7 +192,7 @@ private func snapshot(
     usage: BlacksmithUsage = usage(),
     refreshedAt: Date?
 ) -> DashboardSnapshot {
-    DashboardSnapshot(status: status, usage: usage, refreshedAt: refreshedAt, error: nil)
+    DashboardSnapshot(status: status, usage: usage, refreshedAt: refreshedAt)
 }
 
 private func status(_ pageStatus: String, incidents: [StatusEvent] = []) -> BlacksmithStatus {
@@ -172,7 +202,7 @@ private func status(_ pageStatus: String, incidents: [StatusEvent] = []) -> Blac
 private func usage(runs: [WorkflowRunUsage] = [], recentJobs: [WorkflowRunUsage] = []) -> BlacksmithUsage {
     BlacksmithUsage(
         activeVCPU: runs.reduce(0) { $0 + $1.activeVCPU },
-        activeJobs: runs.reduce(0) { $0 + $1.activeJobs },
+        activeJobs: runs.count,
         queuedJobs: 0,
         runs: runs,
         recentJobs: recentJobs
@@ -187,9 +217,6 @@ private func workflowRun(id: Int64, repository: String, title: String, status: S
         workflowName: "Tests",
         url: "https://github.com/\(repository)/actions/runs/\(id)",
         activeVCPU: 1,
-        activeJobs: status == "in_progress" ? 1 : 0,
-        queuedJobs: 0,
-        jobs: [],
         status: status
     )
 }

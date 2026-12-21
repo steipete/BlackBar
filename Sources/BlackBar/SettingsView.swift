@@ -268,8 +268,7 @@ private struct NotificationsSettingsView: View {
 }
 
 private struct AboutSettingsView: View {
-    @AppStorage("autoUpdateEnabled") private var autoUpdateEnabled = true
-    @State private var didSyncUpdater = false
+    @AppStorage(SparkleController.defaultsKey) private var autoUpdateEnabled = true
 
     var body: some View {
         VStack(spacing: 10) {
@@ -300,19 +299,8 @@ private struct AboutSettingsView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(20)
-        .onAppear {
-            guard !self.didSyncUpdater else { return }
-            if SparkleController.shared.canCheckForUpdates {
-                SparkleController.shared.automaticallyChecksForUpdates = self.autoUpdateEnabled
-                SparkleController.shared.automaticallyDownloadsUpdates = self.autoUpdateEnabled
-            }
-            self.didSyncUpdater = true
-        }
-        .onChange(of: self.autoUpdateEnabled) { _, newValue in
-            if SparkleController.shared.canCheckForUpdates {
-                SparkleController.shared.automaticallyChecksForUpdates = newValue
-                SparkleController.shared.automaticallyDownloadsUpdates = newValue
-            }
+        .onChange(of: self.autoUpdateEnabled) { _, enabled in
+            SparkleController.shared.setAutomaticUpdates(enabled)
         }
     }
 

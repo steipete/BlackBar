@@ -4,21 +4,28 @@ struct DashboardSnapshot {
     var status: BlacksmithStatus
     var usage: BlacksmithUsage
     var refreshedAt: Date?
-    var error: String?
+    var dashboardError: String?
+    var statusError: String?
+
+    var error: String? {
+        let messages = [dashboardError, statusError].compactMap { $0 }
+        return messages.isEmpty ? nil : messages.joined(separator: "\n")
+    }
 
     static let empty = DashboardSnapshot(
         status: BlacksmithStatus(pageStatus: "UNKNOWN", incidents: [], maintenances: []),
         usage: BlacksmithUsage(activeVCPU: 0, activeJobs: 0, queuedJobs: 0, runs: []),
-        refreshedAt: nil,
-        error: nil
+        refreshedAt: nil
     )
 
     var isOperational: Bool {
-        status.isOperational && error == nil
+        status.isOperational && statusError == nil
     }
 
     func with(error: String?) -> DashboardSnapshot {
-        DashboardSnapshot(status: status, usage: usage, refreshedAt: refreshedAt, error: error)
+        var copy = self
+        copy.dashboardError = error
+        return copy
     }
 }
 
@@ -80,7 +87,7 @@ struct BlacksmithStatus {
     }
 }
 
-struct StatusEvent: Identifiable, Hashable {
+struct StatusEvent: Decodable, Identifiable, Hashable {
     var id: String
     var name: String
     var status: String
@@ -95,10 +102,13 @@ struct BlacksmithUsage {
     var fetchedJobs: Int = 0
     var statusCounts: [String: Int] = [:]
     var runnerTypes: [String] = []
-    var historyVCPU: [Int] = []
     var historySamples: [CoreUsageHistorySample] = []
     var workflowDistribution: [WorkflowRunDistributionBucket] = []
     var platformUsage: [String: CoreUsage] = [:]
+
+    var finishedJobIDs: Set<Int64> {
+        Set((recentJobs + runs).lazy.filter(\.hasFinished).map(\.id))
+    }
 
     var debugSummary: String {
         let core = platformUsage
@@ -118,12 +128,16 @@ struct BlacksmithUsage {
     }
 }
 
-struct CoreUsage: Codable, Hashable {
+struct CoreUsage: Decodable, Hashable {
+    static let zero = CoreUsage(vcpus: 0, jobs: 0)
+
     var vcpus: Int
     var jobs: Int
 }
 
 struct CoreUsageHistorySample: Hashable {
+    static let empty = CoreUsageHistorySample(amd64: .zero, arm64: .zero, macos: .zero)
+
     var amd64: CoreUsage
     var arm64: CoreUsage
     var macos: CoreUsage
@@ -146,7 +160,6 @@ struct CoreUsageHistorySample: Hashable {
 
 struct WorkflowRunDistributionBucket: Identifiable, Hashable {
     var start: Date
-    var end: Date
     var successCount: Int
     var failureCount: Int
     var cancelledCount: Int
@@ -169,28 +182,31 @@ struct WorkflowRunUsage: Identifiable, Hashable {
     var workflowName: String
     var url: String
     var activeVCPU: Int
-    var activeJobs: Int
-    var queuedJobs: Int
-    var jobs: [JobUsage]
-    var status: String = ""
+    var status: String
     var branchName: String?
     var runnerType: String?
     var runnerName: String?
     var actorLogin: String?
     var pullRequestNumber: Int?
-    var pullRequestURL: String?
     var commitSHA: String?
     var commitMessage: String?
     var startedAt: Date?
     var updatedAt: Date?
     var durationSeconds: Int?
+
+    var hasFinished: Bool {
+        switch status.normalizedRunStatus {
+        case "completed", "success", "failure", "cancelled", "canceled", "timed_out",
+             "action_required", "neutral", "skipped", "stale", "startup_failure":
+            true
+        default:
+            false
+        }
+    }
 }
 
-struct JobUsage: Identifiable, Hashable {
-    var id: Int64
-    var name: String
-    var status: String
-    var url: String?
-    var vcpu: Int
-    var labels: [String]
+extension String {
+    var normalizedRunStatus: String {
+        lowercased().replacingOccurrences(of: "-", with: "_")
+    }
 }
