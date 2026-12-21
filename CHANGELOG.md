@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fix Homebrew releases by updating the cask directly with the existing Contents-only tap token.
+
 ## 0.4.0 - 2026-12-21
 
 **Highlights:** Blacksmith status now updates even when you’re signed out or the dashboard is down. Security fixes isolate each login and prevent late requests from restoring a signed-out account.
