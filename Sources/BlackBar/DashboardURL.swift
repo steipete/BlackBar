@@ -20,11 +20,10 @@ enum DashboardURL {
 
     static func gitHubActions(owner: String, repository: String) -> URL? {
         guard let owner = pathSegment(owner) else { return nil }
-        let trimmedRepository = repository.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedRepository.isEmpty else {
+        if repository.isEmpty {
             return URL(string: "https://github.com/orgs/\(owner)/actions")
         }
-        guard let repository = pathSegment(trimmedRepository) else { return nil }
+        guard let repository = pathSegment(repository) else { return nil }
         return URL(string: "https://github.com/\(owner)/\(repository)/actions")
     }
 

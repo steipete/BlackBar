@@ -308,9 +308,15 @@ enum DefaultsKey {
 
 enum AppError: LocalizedError {
     case missingCookie
+    case missingOrganization
+    case blankRepository
 
     var errorDescription: String? {
         switch self {
+        case .blankRepository:
+            "Enter a repository name or clear the filter to show all jobs."
+        case .missingOrganization:
+            "Enter a GitHub organization to refresh usage."
         case .missingCookie:
             "Login to Blacksmith with GitHub."
         }

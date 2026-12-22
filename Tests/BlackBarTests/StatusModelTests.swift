@@ -1,8 +1,41 @@
+import Foundation
 import Testing
 @testable import BlackBar
 
 @Suite("Blacksmith status model")
 struct StatusModelTests {
+    @Test("public summary without event arrays")
+    func currentSummary() throws {
+        let data = Data(#"{"status":{"indicator":"none"},"components":[{"status":"operational"}]}"#.utf8)
+        #expect(try BlacksmithStatusClient.decode(data).isOperational)
+        #expect(throws: DecodingError.self) { try BlacksmithStatusClient.decode(Data("{}".utf8)) }
+    }
+
+    @Test(arguments: ["minor", "major", "critical", "maintenance", "unknown"])
+    func nonOperationalIndicator(_ indicator: String) throws {
+        let data = Data(#"{"status":{"indicator":"\#(indicator)"},"components":[]}"#.utf8)
+        #expect(try !BlacksmithStatusClient.decode(data).isOperational)
+    }
+
+    @Test("a degraded component overrides an operational summary")
+    func componentStatus() throws {
+        let data = Data(#"{"status":{"indicator":"none"},"components":[{"status":"partial_outage"}]}"#.utf8)
+        #expect(try BlacksmithStatusClient.decode(data).pageStatus == "DEGRADED")
+    }
+
+    @Test("active incidents and maintenance survive summary decoding")
+    func activeEvents() throws {
+        let data = Data("""
+        {"status":{"indicator":"none"},"components":[],
+         "incidents":[{"id":"i","name":"Delay","status":"monitoring"},{"id":"old","name":"Past","status":"resolved"}],
+         "scheduled_maintenances":[{"id":"m","name":"Work","status":"in_progress"}]}
+        """.utf8)
+        let status = try BlacksmithStatusClient.decode(data)
+        #expect(status.incidents.map(\.id) == ["i"])
+        #expect(status.hasActiveMaintenance)
+        #expect(!status.isOperational)
+    }
+
     @Test("operational status stays compact")
     func operationalStatusStaysCompact() {
         let status = BlacksmithStatus(pageStatus: "UP", incidents: [], maintenances: [])
@@ -29,11 +62,9 @@ struct StatusModelTests {
         let status = BlacksmithStatus(
             pageStatus: "UP",
             incidents: [],
-            maintenances: [StatusEvent(id: "m1", name: "Disk replacement", status: "NOTSTARTEDYET")]
+            maintenances: [StatusEvent(id: "m1", name: "Disk replacement", status: "scheduled")]
         )
 
-        // A scheduled window is announced in activeMaintenances before it begins;
-        // it must not flip the status dot until it is actually under way.
         #expect(status.isOperational == true)
         #expect(status.label == "All systems operational")
         #expect(status.hasActiveNotice)

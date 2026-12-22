@@ -34,9 +34,7 @@ struct BlacksmithStatus {
     var incidents: [StatusEvent]
     var maintenances: [StatusEvent]
 
-    // A maintenance only affects operational state once it is actually under way.
-    // Planned windows (e.g. Instatus "NOTSTARTEDYET") are announced in activeMaintenances
-    // before they begin, so they stay operational while still showing the MAINT notice.
+    // Scheduled windows are notices until work begins.
     private static func isActiveMaintenance(_ status: String) -> Bool {
         let normalized = status.uppercased().filter(\.isLetter)
         return normalized == "INPROGRESS" || normalized == "VERIFYING"
