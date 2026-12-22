@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Restore public service health using Blacksmith’s current status feed and reject blank organizations and whitespace-only repository filters before requesting dashboard metrics.
+- Keep navigation, commands and copy buttons visible on narrow screens at black.bar.
 - Fix Homebrew releases by updating the cask directly with the existing Contents-only tap token.
 
 ## 0.4.0 - 2026-12-21

@@ -2,43 +2,42 @@ import Foundation
 
 enum BlacksmithStatusClient {
     static func fetch(session: URLSession = .shared) async throws -> BlacksmithStatus {
-        let url = URL(string: "https://status.blacksmith.sh/summary.json")!
+        let url = URL(string: "https://status.blacksmith.sh/api/v2/summary.json")!
         let (data, response) = try await session.data(from: url)
         try HTTP.validate(response: response, data: data)
-        let summary = try JSONDecoder().decode(StatusSummaryResponse.self, from: data)
+        return try decode(data)
+    }
+
+    static func decode(_ data: Data) throws -> BlacksmithStatus {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let summary = try decoder.decode(StatusSummaryResponse.self, from: data)
+        let pageStatus = switch summary.status.indicator {
+        case "none": summary.components.contains { $0.status != "operational" } ? "DEGRADED" : "UP"
+        case "minor": "DEGRADED"
+        case "major", "critical": "DOWN"
+        case "maintenance": "MAINT"
+        default: "UNKNOWN"
+        }
         return BlacksmithStatus(
-            pageStatus: summary.page.status,
-            incidents: summary.activeIncidents,
-            maintenances: summary.activeMaintenances
+            pageStatus: pageStatus,
+            incidents: (summary.incidents ?? []).filter { $0.status != "resolved" && $0.status != "postmortem" },
+            maintenances: (summary.scheduledMaintenances ?? []).filter { $0.status != "completed" }
         )
     }
 }
 
 private struct StatusSummaryResponse: Decodable {
-    var page: StatusPage
-    var activeIncidents: [StatusEvent]
-    var activeMaintenances: [StatusEvent]
-
-    enum CodingKeys: String, CodingKey {
-        case page
-        case activeIncidents
-        case activeMaintenances
-        case active_incidents
-        case active_maintenances
+    struct Status: Decodable {
+        let indicator: String
     }
 
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        page = try container.decode(StatusPage.self, forKey: .page)
-        activeIncidents = try container.decodeIfPresent([StatusEvent].self, forKey: .activeIncidents)
-            ?? container.decodeIfPresent([StatusEvent].self, forKey: .active_incidents)
-            ?? []
-        activeMaintenances = try container.decodeIfPresent([StatusEvent].self, forKey: .activeMaintenances)
-            ?? container.decodeIfPresent([StatusEvent].self, forKey: .active_maintenances)
-            ?? []
+    struct Component: Decodable {
+        let status: String
     }
-}
 
-private struct StatusPage: Decodable {
-    var status: String
+    let status: Status
+    let components: [Component]
+    let incidents: [StatusEvent]?
+    let scheduledMaintenances: [StatusEvent]?
 }

@@ -115,6 +115,37 @@ struct AuthenticationTests {
         }
     }
 
+    @Test(arguments: ["", "  \t"])
+    func blankOrganizationDoesNotRequestDashboard(owner: String) async throws {
+        let gate = ResponseGate(path: "never-paused")
+        try await withModel(gate: gate) { model in
+            model.owner = owner
+            await model.refresh()
+            #expect(!gate.requestedDashboard)
+            #expect(model.snapshot.dashboardError?.contains("organization") == true)
+            #expect(model.snapshot.isOperational)
+        }
+    }
+
+    @Test
+    func whitespaceRepositoryDoesNotShowAllJobs() async throws {
+        let gate = ResponseGate(path: "never-paused")
+        try await withModel(gate: gate) { model in
+            #expect(model.owner == "openclaw")
+            #expect(model.repoFilter.isEmpty)
+            model.repoFilter = " \t"
+            await model.refresh()
+            #expect(!gate.requestedDashboard)
+            #expect(model.snapshot.dashboardError?.contains("repository") == true)
+            #expect(model.snapshot.isOperational)
+            #expect(DashboardURL.gitHubActions(owner: model.owner, repository: model.repoFilter) == nil)
+            model.repoFilter = ""
+            await model.refresh()
+            #expect(gate.requestedDashboard)
+            #expect(model.snapshot.dashboardError == nil)
+        }
+    }
+
     @Test
     func currentSessionCanStillRefresh() async throws {
         try await withModel(gate: ResponseGate(path: "never-paused")) { model in
@@ -220,7 +251,9 @@ private final class AuthenticationProtocol: URLProtocol, @unchecked Sendable {
             } else if url.path.hasSuffix("/jobs/runs") {
                 json = "[]"
             } else if url.host == "status.blacksmith.sh" {
-                json = #"{"page":{"status":"UP"},"activeIncidents":[],"activeMaintenances":[]}"#
+                json = url.path == "/api/v2/summary.json"
+                    ? #"{"status":{"indicator":"none","description":"All Systems Operational"},"components":[]}"#
+                    : "{}"
             } else if url.path.hasSuffix("timeseries") {
                 json = #"{"timeseries":[]}"#
             } else {

@@ -19,12 +19,15 @@ struct BlacksmithDashboardClient {
     }
 
     func fetchUsage(owner: String, repoFilter: String) async throws -> BlacksmithUsage {
+        let owner = owner.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !owner.isEmpty else { throw AppError.missingOrganization }
+        let repoNeedle = repoFilter.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard repoFilter.isEmpty || !repoNeedle.isEmpty else { throw AppError.blankRepository }
         let end = Date()
         let historyStart = end.addingTimeInterval(-24 * 60 * 60)
 
         async let currentCoreUsage = fetchCurrentCoreUsage(owner: owner)
         async let coreUsageSamples = fetchCoreUsageTimeseries(owner: owner, start: historyStart, end: end)
-        let repoNeedle = repoFilter.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         // The histogram endpoint is org-wide, so hide it when the rest of the view is repo-scoped.
         async let workflowDistribution: [WorkflowRunDistributionBucket] = repoNeedle.isEmpty
             ? fetchWorkflowRunDistribution(owner: owner, start: historyStart, end: end)

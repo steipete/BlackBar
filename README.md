@@ -42,14 +42,14 @@ BlackBar stores the session cookie in macOS Keychain and caches it in memory. **
 
 ## What it shows
 
-- Blacksmith service health from the [public status feed](https://status.blacksmith.sh/), even while signed out or when the dashboard is unavailable.
+- Blacksmith service health from the [public status feed](https://status.blacksmith.sh/api/v2/summary.json), even while signed out or when the dashboard is unavailable.
 - Current and historical vCPU use, job counts, and queued work.
 - Active job details and `amd64`, `arm64`, and `macos` usage.
 - Optional notifications for status changes, incidents, and completed jobs.
 - Job completion notifications require an observed finished status; missing jobs and failed refreshes keep the last known state.
 - Right-click either graph to copy a PNG. Shift-right-click to save it to Downloads.
 
-Use **Settings…** to select a GitHub organization, filter the job list to one repository, change the refresh interval, enable notifications, or launch BlackBar at login. Fresh settings use the `openclaw` organization, include every visible repository, refresh every 60 seconds, and leave notifications off.
+Use **Settings…** to select a GitHub organization, filter the job list to one repository, change the refresh interval, enable notifications, or launch BlackBar at login. Clear the repository filter to include all repositories. A blank organization or a repository filter containing only spaces stops dashboard requests while public status continues to refresh. Fresh settings use the `openclaw` organization, include every visible repository, refresh every 60 seconds, and leave notifications off.
 
 ## Data and privacy
 
