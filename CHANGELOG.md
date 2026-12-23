@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Update Sparkle to 2.11.1 for safer handling of macOS delta updates and signature data.
+
 ## 0.4.1 - 2026-12-22
 
 **Highlights:** Blacksmith status is back in the menu bar. Blacksmith moved its status feed, which stopped updates in BlackBar 0.4.0.
